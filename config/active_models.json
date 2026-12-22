@@ -1,0 +1,36 @@
+{
+  "version": "1.0",
+  "updated_at": "2026-12-04 00:26:02",
+  "active": {
+    "CV.face": {
+      "name": "buffalo_l",
+      "module": "CV",
+      "type": "face_recognition",
+      "rel_path": "CV/models/insightface/models/buffalo_l"
+    },
+    "CV.yolo": {
+      "name": "yolo11n.pt",
+      "rel_path": "CV/models/yolo/yolo11n.pt",
+      "module": "CV",
+      "type": "yolo_det"
+    },
+    "ASR.stream_asr": {
+      "name": "nemotron-3.5-560ms",
+      "module": "ASR",
+      "type": "asr_other",
+      "rel_path": "ASR/models/nemotron-3.5-560ms"
+    },
+    "ASR.audio_ser": {
+      "name": "sensevoice",
+      "module": "ASR",
+      "type": "offline_asr_ser",
+      "rel_path": "ASR/models/sensevoice"
+    },
+    "ASR.speaker": {
+      "name": "3dspeaker_speech_campplus_sv_zh_en_16k-common_advanced.onnx",
+      "module": "ASR",
+      "type": "speaker",
+      "rel_path": "ASR/models/model_speaker/3dspeaker_speech_campplus_sv_zh_en_16k-common_advanced.onnx"
+    }
+  }
+}

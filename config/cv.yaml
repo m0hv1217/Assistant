@@ -1,0 +1,48 @@
+face:
+  model: buffalo_l
+  threshold: 0.55
+  det_size:
+  - 640
+  - 640
+  use_gpu: false
+liveness:
+  enable: true
+  mode: normal
+  threshold: 0.8
+yolo:
+  enable: false
+  model: yolo11n.pt
+  device: cpu
+  conf: 0.5
+  classes:
+  - 0
+pose:
+  enable: false
+  model: yolo26m-pose.pt
+  device: cpu
+  conf: 0.5
+  interval_sec: 1.0
+objects:
+  enable: false
+  model: yolo11n.pt
+  device: cpu
+  conf: 0.4
+  interval_sec: 1.0
+  max_objects: 20
+api:
+  host: 127.0.0.1
+  port: 8100
+paths:
+  insightface_root: models/insightface
+  yolo_dir: models/yolo
+  liveness_dir: models/liveness
+affect:
+  enable: true
+  device: cpu
+  emotion_model: svm
+  use_resize: true
+  max_side: 320
+  ready_timeout_sec: 180.0
+  interval_sec: 1.5
+  interval_profile: 低
+  custom_interval_sec: 3.0

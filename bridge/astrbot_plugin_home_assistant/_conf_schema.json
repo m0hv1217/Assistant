@@ -1,0 +1,20 @@
+{
+  "bridge_url": {
+    "description": "桥接服务地址（家庭助手电脑上的 assistant_bridge.py）",
+    "type": "string",
+    "default": "http://127.0.0.1:8097",
+    "hint": "同一台电脑填 http://127.0.0.1:8097；如果在另一台机器上，换成那台机器的内网地址，例如 http://192.168.1.10:8097"
+  },
+  "token": {
+    "description": "桥接令牌（在 config/bridge.json 里填同一个值；留空表示不校验）",
+    "type": "string",
+    "default": "",
+    "hint": "两边都留空时只允许本机访问，最省事。要跨机访问建议设一个长字符串。"
+  },
+  "timeout": {
+    "description": "等待助手回答的最长秒数",
+    "type": "int",
+    "default": 120,
+    "hint": "助手答一句通常 1-6 秒；语音播报时间不计入。"
+  }
+}

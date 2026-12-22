@@ -1,0 +1,1690 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>家庭助手 · 启动设置</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  /* 服务状态灯 */
+  #svc-bar{
+    display: flex; align-items: center; gap: 14px; flex-wrap: wrap;
+    margin: 0 0 10px; padding: 9px 12px; border-radius: 12px;
+    background: var(--panel-solid, rgba(255,255,255,.6));
+    border: 1px solid var(--hair-soft, rgba(0,0,0,.08));
+    font-size: 12px; color: var(--text-3);
+  }
+  #svc-bar .svc-title{ font-weight: 650; color: var(--text-2); }
+  #svc-bar .svc{ display: inline-flex; align-items: center; gap: 6px; }
+  #svc-bar .dot{
+    display: inline-block; flex: 0 0 auto;
+    width: 9px; height: 9px; border-radius: 50%; background: var(--hair, #d4d4d8);
+    transition: background .2s ease, box-shadow .2s ease;
+  }
+  #svc-bar .svc.on .dot{ background: var(--ok, #10b981); box-shadow: 0 0 0 3px rgba(16,185,129,.18); }
+  #svc-bar .svc.off .dot{ background: var(--bad, #ef4444); }
+  #svc-bar .svc.disabled{ opacity: .45; }
+  #svc-bar #btn-main{ margin-left: auto; }
+
+  /* ===== 设计令牌（2026-10-22 统一视觉）===== */
+  :root{
+    --ease: cubic-bezier(.22,.61,.36,1);
+    --ease-out: cubic-bezier(.16,1,.3,1);
+    --dur: .28s;
+    --r-lg: 16px; --r-md: 12px; --r-sm: 8px;
+    --accent: #6366f1;
+    --accent-soft: rgba(99,102,241,.12);
+    --ok: #10b981; --warn: #f59e0b; --bad: #ef4444; --violet: #a855f7;
+    --blur: 18px;
+  }
+
+  /* ---- 亮色（默认）---- */
+  html[data-theme="light"]{
+    --bg-a: #eef2ff; --bg-b: #f8fafc; --bg-c: #e0f2fe;
+    --panel: rgba(255,255,255,.62);
+    --panel-solid: rgba(255,255,255,.86);
+    --hair: rgba(15,23,42,.10);
+    --hair-soft: rgba(15,23,42,.06);
+    --text: #0f172a; --text-2: #475569; --text-3: #94a3b8;
+    --shadow: 0 18px 40px -22px rgba(15,23,42,.45);
+    --shadow-sm: 0 6px 18px -12px rgba(15,23,42,.4);
+    --code-bg: rgba(15,23,42,.04);
+  }
+  /* ---- 暗色 ---- */
+  html[data-theme="dark"]{
+    --bg-a: #070b16; --bg-b: #0d1424; --bg-c: #0a1a2a;
+    --panel: rgba(20,28,46,.58);
+    --panel-solid: rgba(20,28,46,.85);
+    --hair: rgba(148,163,184,.20);
+    --hair-soft: rgba(148,163,184,.12);
+    --text: #e8eefc; --text-2: #a9b8d0; --text-3: #6b7d99;
+    --shadow: 0 22px 50px -26px rgba(0,0,0,.85);
+    --shadow-sm: 0 8px 22px -14px rgba(0,0,0,.8);
+    --code-bg: rgba(148,163,184,.10);
+    --accent: #818cf8;
+    --accent-soft: rgba(129,140,248,.16);
+  }
+
+  @media (prefers-reduced-motion: reduce){
+    *{ animation-duration: .001ms !important; animation-iteration-count: 1 !important;
+       transition-duration: .001ms !important; }
+  }
+
+  /* ---- 背景：柔光渐变 + 两个模糊色团（毛玻璃才有东西可"透"）---- */
+  html, body{ height: 100%; }
+  body{
+    position: relative;
+    background: linear-gradient(160deg, var(--bg-a), var(--bg-b) 45%, var(--bg-c));
+    color: var(--text);
+    font-family: -apple-system, "Segoe UI", "Microsoft YaHei", sans-serif;
+    -webkit-font-smoothing: antialiased;
+    transition: background var(--dur) var(--ease), color var(--dur) var(--ease);
+  }
+  body::before, body::after{
+    content:""; position: fixed; border-radius: 50%;
+    filter: blur(80px); opacity: .55; pointer-events: none; z-index: 0;
+    animation: drift 26s var(--ease) infinite alternate;
+  }
+  body::before{
+    width: 46vw; height: 46vw; left: -8vw; top: -12vw;
+    background: radial-gradient(circle, rgba(99,102,241,.55), transparent 68%);
+  }
+  body::after{
+    width: 42vw; height: 42vw; right: -10vw; bottom: -14vw;
+    background: radial-gradient(circle, rgba(56,189,248,.45), transparent 68%);
+    animation-delay: -8s;
+  }
+  @keyframes drift{
+    from{ transform: translate3d(0,0,0) scale(1); }
+    to{ transform: translate3d(3vw,4vh,0) scale(1.12); }
+  }
+
+  /* ---- 毛玻璃基元 ---- */
+  .glass{
+    background: var(--panel);
+    -webkit-backdrop-filter: blur(var(--blur)) saturate(150%);
+    backdrop-filter: blur(var(--blur)) saturate(150%);
+    border: 1px solid var(--hair);
+    box-shadow: var(--shadow);
+  }
+  /* 顶部细高光：让玻璃有厚度感 */
+  .glass::after{
+    content:""; position: absolute; inset: 0; border-radius: inherit;
+    pointer-events: none;
+    background: linear-gradient(180deg, rgba(255,255,255,.28), transparent 32%);
+    opacity: .5;
+  }
+  html[data-theme="dark"] .glass::after{
+    background: linear-gradient(180deg, rgba(255,255,255,.10), transparent 36%);
+  }
+
+  /* ---- 主题切换按钮 ---- */
+  .theme-btn{
+    margin-left: auto; display: inline-flex; align-items: center; gap: 6px;
+    padding: 6px 12px; font-size: 12px; font-family: inherit; cursor: pointer;
+    color: var(--text-2); background: var(--panel-solid);
+    border: 1px solid var(--hair); border-radius: 999px;
+    -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px);
+    transition: transform var(--dur) var(--ease), box-shadow var(--dur) var(--ease),
+                color var(--dur) var(--ease);
+  }
+  .theme-btn:hover{ transform: translateY(-1px); box-shadow: var(--shadow-sm); color: var(--text); }
+  .theme-btn:active{ transform: translateY(0) scale(.98); }
+  .theme-btn .ic{ font-size: 13px; line-height: 1; }
+
+  /* ---- 滚动条 ---- */
+  ::-webkit-scrollbar{ width: 8px; height: 8px; }
+  ::-webkit-scrollbar-track{ background: transparent; }
+  ::-webkit-scrollbar-thumb{
+    background: var(--hair); border-radius: 999px; border: 2px solid transparent;
+    background-clip: content-box;
+  }
+  ::-webkit-scrollbar-thumb:hover{ background: var(--text-3); background-clip: content-box; }
+
+  /* ---- 通用控件质感 ---- */
+  button, select, input{ font-family: inherit; }
+  button{ transition: transform var(--dur) var(--ease), background var(--dur) var(--ease),
+                    box-shadow var(--dur) var(--ease), color var(--dur) var(--ease); }
+  button:hover{ transform: translateY(-1px); }
+  button:active{ transform: translateY(0) scale(.985); }
+
+  *{ box-sizing: border-box; }
+  body{ margin: 0; font-size: 14px; line-height: 1.6; min-height: 100vh; }
+  body::before, body::after{ z-index: 0; }
+  header, main, footer{ position: relative; z-index: 1; }
+
+  header{
+    margin: 12px 14px 0; padding: 14px 20px; border-radius: var(--r-lg);
+    display: flex; align-items: center; gap: 16px; flex-wrap: wrap;
+    background: var(--panel);
+    -webkit-backdrop-filter: blur(var(--blur)) saturate(150%);
+    backdrop-filter: blur(var(--blur)) saturate(150%);
+    border: 1px solid var(--hair); box-shadow: var(--shadow-sm);
+    animation: slideDown .5s var(--ease-out) both;
+  }
+  @keyframes slideDown{ from{ opacity: 0; transform: translateY(-10px); } to{ opacity: 1; transform: none; } }
+  h1{ font-size: 16px; font-weight: 650; letter-spacing: .2px; margin: 0; color: var(--text); }
+  .hw{ color: var(--text-3); font-size: 12.5px; }
+  .hw b{ color: var(--accent); font-weight: 650; }
+
+  main{
+    display: grid; grid-template-columns: 1fr 1fr; gap: 14px;
+    padding: 14px; align-items: start;
+  }
+  @media(max-width:1000px){ main{ grid-template-columns: 1fr; } }
+
+  section{
+    position: relative; overflow: hidden;
+    padding: 16px 18px; border-radius: var(--r-lg);
+    background: var(--panel);
+    -webkit-backdrop-filter: blur(var(--blur)) saturate(150%);
+    backdrop-filter: blur(var(--blur)) saturate(150%);
+    border: 1px solid var(--hair); box-shadow: var(--shadow);
+    animation: rise .55s var(--ease-out) both;
+  }
+  section:nth-child(1){ animation-delay: .02s; }
+  section:nth-child(2){ animation-delay: .05s; }
+  section:nth-child(3){ animation-delay: .08s; }
+  section:nth-child(4){ animation-delay: .11s; }
+  section:nth-child(5){ animation-delay: .14s; }
+  section:nth-child(6){ animation-delay: .17s; }
+  @keyframes rise{
+    from{ opacity: 0; transform: translateY(14px) scale(.994); }
+    to{ opacity: 1; transform: none; }
+  }
+  section h2{
+    margin: 0 0 12px; font-size: 13px; font-weight: 650;
+    letter-spacing: .3px; color: var(--accent);
+  }
+
+  label{
+    display: flex; justify-content: space-between; align-items: center; gap: 12px;
+    padding: 7px 0; border-bottom: 1px dashed var(--hair-soft);
+  }
+  label:last-child{ border-bottom: none; }
+  label span.name{ color: var(--text-2); font-size: 13px;
+                   white-space: nowrap; flex-shrink: 0; }
+
+  select, input[type=number]{
+    min-width: 158px; padding: 6px 10px; font-size: 12.5px;
+    color: var(--text); background: var(--panel-solid);
+    border: 1px solid var(--hair); border-radius: var(--r-sm);
+    cursor: pointer;
+    transition: border-color var(--dur) var(--ease), box-shadow var(--dur) var(--ease);
+  }
+  select:focus, input:focus{ outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+  input[type=checkbox]{ width: 17px; height: 17px; accent-color: var(--accent); cursor: pointer; }
+
+  table{ width: 100%; border-collapse: collapse; font-size: 12.5px; font-variant-numeric: tabular-nums; }
+  th, td{ padding: 7px 9px; text-align: right; border-bottom: 1px solid var(--hair-soft); }
+  th:first-child, td:first-child{ text-align: left; }
+  th{ color: var(--text-3); font-weight: 600; font-size: 11.5px; letter-spacing: .4px; }
+  tbody tr{ transition: background var(--dur) var(--ease); }
+  tbody tr:hover{ background: var(--code-bg); }
+  tr.over td{
+    background: rgba(239,68,68,.12); color: #fca5a5;
+    font-weight: 600;
+  }
+  html[data-theme="light"] tr.over td{ color: #b91c1c; }
+  tr.total td{
+    font-weight: 700; border-top: 2px solid var(--hair); border-bottom: none;
+    padding-top: 10px;
+  }
+
+  .badge{
+    display: inline-block; padding: 2px 9px; border-radius: 999px;
+    font-size: 11px; background: var(--code-bg); color: var(--text-3);
+  }
+  .badge.ok{ background: rgba(16,185,129,.16); color: var(--ok); }
+
+  .bar{
+    height: 7px; margin-top: 10px; border-radius: 999px; overflow: hidden;
+    background: var(--hair-soft);
+  }
+  .bar > i{
+    display: block; height: 100%; width: 0; border-radius: 999px;
+    background: linear-gradient(90deg, var(--accent), #38bdf8);
+    transition: width .7s var(--ease-out), background var(--dur) var(--ease);
+  }
+  .bar.over > i{ background: linear-gradient(90deg, #ef4444, #f97316); }
+
+  footer{
+    grid-column: 1 / -1; display: flex; gap: 10px; flex-wrap: wrap;
+    align-items: center; padding: 0 14px 16px;
+  }
+  button{
+    padding: 10px 18px; font-size: 13.5px; cursor: pointer;
+    color: var(--text); background: var(--panel-solid);
+    border: 1px solid var(--hair); border-radius: 999px;
+    -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px);
+    box-shadow: var(--shadow-sm);
+  }
+  button:hover{ box-shadow: var(--shadow); border-color: var(--accent); }
+  button.primary{ background: var(--accent); border-color: transparent; color: #fff; }
+  button.primary:hover{ filter: brightness(1.08); }
+  button.danger{ background: rgba(239,68,68,.14); color: var(--bad); border-color: rgba(239,68,68,.3); }
+  button.danger:hover{ background: rgba(239,68,68,.22); }
+  button.ghost{ background: transparent; box-shadow: none; }
+
+  #log{
+    grid-column: 1 / -1; height: 240px; overflow: auto; padding: 13px 15px;
+    border-radius: var(--r-lg);
+    background: var(--panel); color: var(--text-2);
+    -webkit-backdrop-filter: blur(var(--blur)); backdrop-filter: blur(var(--blur));
+    border: 1px solid var(--hair); box-shadow: var(--shadow);
+    font-family: ui-monospace, Consolas, monospace; font-size: 12px; line-height: 1.55;
+    white-space: pre-wrap;
+  }
+
+  .hint{ color: var(--text-3); font-size: 12px; }
+  .warn{ color: var(--warn); }
+  .bad{ color: var(--bad); }
+  .ok{ color: var(--ok); }
+
+  /* 外部 API 模式下：本机模型那一整套直接隐藏（不是变灰），免得干扰判断。
+     「记住多少轮对话 / 对话保留」两种模式都生效，所以保持可用。 */
+  body.api-mode #svc-llm,
+  body.api-mode label:has(#llm-dir),
+  body.api-mode label:has(#llm-model),
+  body.api-mode label:has(#llm-ctx),
+  body.api-mode label:has(#llm-ngl),
+  body.api-mode label:has(#llm-fa),
+  body.api-mode label:has(#llm-no-think),
+  body.api-mode label:has(#llm-vision),
+  body.api-mode #btn-rescan,
+  body.api-mode #llm-hint,
+  body.api-mode #llm-mmproj,
+  body.api-mode #vision-hint { display: none !important; }
+</style>
+</head>
+<body>
+<header>
+  <h1>家庭助手 · 启动设置</h1>
+  <div class="hw" id="hw">正在读取机器信息…</div>
+  <div style="margin-left:auto"><span id="status" class="badge">未启动</span></div>
+</header>
+
+<main>
+  <!-- 资源清单 -->
+  <section style="grid-column:1/-1">
+    <h2>资源占用清单 <span class="hint">（显存/内存按当前选择估算，超预算标红）</span></h2>
+    <table id="resTable">
+      <thead><tr><th>组件</th><th>显存 GB</th><th>内存 GB</th><th>说明</th><th>依据</th></tr></thead>
+      <tbody></tbody>
+    </table>
+    <div class="bar" id="vramBar"><i style="width:0%"></i></div>
+    <div class="hint" id="vramLine">—</div>
+    <div class="bar" id="ramBar"><i style="width:0%"></i></div>
+    <div class="hint" id="ramLine">—</div>
+  </section>
+
+  <!-- 预设 -->
+  <section>
+    <h2>预设方案</h2>
+    <div style="display:flex;gap:8px;flex-wrap:wrap">
+      <button data-preset="省显存">省显存</button>
+      <button data-preset="平衡">平衡</button>
+      <button data-preset="质量优先">质量优先</button>
+      <button data-preset="视觉">视觉（MiniCPM-V）</button>
+    </div>
+    <div class="preset-note">
+      <p><b>省显存</b>：1B 模型 + 2048 上下文 + 表情 CPU + 关语音情绪 —— 最稳，给别的事留显存。</p>
+      <p><b>平衡</b>：1B + 4096 + 表情 CPU + 语音情绪开 —— 日常用这一档。</p>
+      <p><b>质量优先</b>：2B-Q8 + 4096（显存更紧，表情必须留在 CPU）。</p>
+      <p><b>视觉</b>：MiniCPM-V-4.6（1.41GB）+ 投影器 1.03GB，上下文 2048，关表情腾显存。</p>
+    </div>
+    <p class="hint">点预设只是填表，仍需点“保存设置”才会写进配置。</p>
+  </section>
+
+  <!-- 服务开关 -->
+  <section>
+    <h2>要启动哪些服务</h2>
+    <label><span class="name">CV 视觉（:8100）</span><input type="checkbox" id="svc-cv"></label>
+    <label><span class="name">ASR 语音（:8201）</span><input type="checkbox" id="svc-asr"></label>
+    <label><span class="name">LLM 大模型（:8080）</span><input type="checkbox" id="svc-llm"></label>
+    <label><span class="name">TTS 播报（env-ai）</span><input type="checkbox" id="svc-tts"></label>
+    <label><span class="name">启动顺序</span>
+      <select id="start-order">
+        <option value="vision">视觉优先（先等摄像头画面）</option>
+        <option value="voice">语音优先（先等麦克风）</option>
+        <option value="parallel">一起起（最快看到服务全在）</option>
+      </select></label>
+    <p class="hint">优先项会先起它、等端口就绪（最多 30 秒）再起其余服务。</p>
+  </section>
+
+  <!-- LLM -->
+  <section>
+    <h2>LLM</h2>
+    <label><span class="name">模型来源</span>
+      <select id="llm-backend" class="sel">
+        <option value="local">本机模型（自己跑，占显存）</option>
+        <option value="openai">外部 API（DeepSeek / DSH / 兼容服务）</option>
+      </select>
+    </label>
+    <div class="hint" id="backend-hint">本机：完全离线，用本机显卡跑模型。</div>
+
+    <div id="api-box" style="display:none">
+      <label><span class="name">接口地址</span>
+        <input id="llm-api-base" type="text" placeholder="https://api.deepseek.com"
+               autocomplete="off" spellcheck="false"></label>
+      <label><span class="name">密钥</span>
+        <input id="llm-api-key" type="password" placeholder="sk-…（留空 = 不修改）"
+               autocomplete="new-password" spellcheck="false"></label>
+      <label><span class="name">模型名</span>
+        <input id="llm-api-model" type="text" placeholder="deepseek-chat"
+               autocomplete="off" spellcheck="false"></label>
+      <div style="display:flex;gap:8px;align-items:center;margin:6px 0 8px">
+        <button id="btn-api-test" class="ghost" type="button"
+                style="padding:6px 14px;font-size:12px">测试连接</button>
+        <span class="hint" id="api-test-msg" style="margin:0"></span>
+      </div>
+      <label id="api-models-row" style="display:none">
+        <span class="name">可用模型</span>
+        <select id="llm-api-model-sel" class="sel"></select>
+      </label>
+      <div class="hint" id="api-hint">⚠ 外部 API 会联网：你说的话会发到该服务；语音模型、人脸仍在本机。</div>
+    </div>
+
+    <label><span class="name">模型目录</span>
+      <input id="llm-dir" type="text" placeholder="可留空；也可填 D:\\models"
+             style="min-width:170px"></label>
+    <div style="display:flex;gap:8px;margin:6px 0 10px">
+      <button id="btn-rescan" class="ghost" style="padding:6px 14px;font-size:12px">重新扫描模型</button>
+      <span class="hint" id="rescan-msg"></span>
+    </div>
+    <label><span class="name">模型</span><select id="llm-model"></select></label>
+    <p class="hint" id="llm-hint"></p>
+    <p class="hint" id="llm-mmproj"></p>
+    <label><span class="name">上下文长度</span>
+      <select id="llm-ctx">
+        <option value="2048">2048（省显存）</option>
+        <option value="4096">4096（推荐）</option>
+        <option value="8192">8192（吃 KV）</option>
+      </select></label>
+    <label><span class="name">放到显卡的层数</span>
+      <select id="llm-ngl">
+        <option value="99">99（全部，最快）</option>
+        <option value="30">30（部分，慢一倍）</option>
+      </select></label>
+    <label><span class="name">Flash Attention</span><input type="checkbox" id="llm-fa"></label>
+    <label><span class="name">关闭"思考"（更快更稳）</span><input type="checkbox" id="llm-no-think"></label>
+    <label><span class="name">记住多少轮对话</span>
+      <input type="number" id="llm-context-turns" min="0" max="50" step="1" style="width:96px">
+    </label>
+    <p class="hint">0 = 完全不留上下文；10 = 记得最近 10 轮（约 20 句）。</p>
+    <label><span class="name">对话保留（分钟）</span>
+      <input type="number" id="llm-context-min" min="0" max="120" step="1" style="width:96px">
+    </label>
+    <p class="hint">超过这个时长就忘掉；0 = 不过期（只受轮数限制）。</p>
+    <label><span class="name">视觉模式（看图）</span>
+      <select id="llm-vision" class="sel">
+        <option value="auto">自动（模型支持就开）</option>
+        <option value="on">强制开（每问带一张图）</option>
+        <option value="off">关（省显存 / 保隐私）</option>
+      </select>
+    </label>
+    <div class="hint" id="vision-hint">自动：加载了投影器的模型会自己开；关掉则不抓图。</div>
+    <p class="hint" id="llm-hint"></p>
+  </section>
+
+  <!-- CV -->
+  <section>
+    <h2>CV 视觉</h2>
+    <label><span class="name">人脸模型</span><select id="cv-face"></select></label>
+    <label><span class="name">表情分析</span><input type="checkbox" id="cv-affect"></label>
+    <label><span class="name">表情跑在哪</span>
+      <select id="cv-affect-device">
+        <option value="cpu">CPU（省显存，约 5 秒一次）</option>
+        <option value="cuda">GPU（快，但占约 0.45GB）</option>
+      </select></label>
+    <label><span class="name">表情采样档</span>
+      <select id="cv-affect-profile">
+        <option value="高">高（1.2 秒）</option>
+        <option value="中">中（3 秒）</option>
+        <option value="低">低（5 秒）</option>
+        <option value="自定义">自定义…</option>
+      </select></label>
+    <label id="row-custom-sec" style="display:none"><span class="name">自定义间隔（秒）</span>
+      <input id="cv-custom-sec" type="number" step="0.5" min="0.5" max="30" value="3.0"></label>
+    <label><span class="name">YOLO 物体检测</span><input type="checkbox" id="cv-yolo"></label>
+  </section>
+
+  <!-- ASR -->
+  <section>
+    <h2>ASR 语音</h2>
+    <label style="display:none"><span class="name">语言模式</span>
+      <select id="asr-lang-mode">
+        <option value="zh">中文 · 快（边说边出字，带标点）</option>
+        <option value="multi">意大利语 / 多语种 · 准（说完才出字）</option>
+        <option value="custom">自定义（跟下面的识别模型走）</option>
+      </select></label>
+    <label><span class="name">搜语言</span>
+      <input id="asr-lang-search" type="text" autocomplete="off"
+             placeholder="打中文/英文名或代码筛，例如 意 / it"></label>
+    <label><span class="name">识别语言</span><select id="asr-lang"></select></label>
+    <p class="hint" id="asr-lang-hint"></p>
+    <label><span class="name">识别模型</span><select id="asr-model"></select></label>
+    <p class="hint" id="asr-hint"></p>
+    <label><span class="name">离线识别（单独调用）</span>
+      <select id="asr-offline"></select></label>
+    <p class="hint" id="asr-offline-hint"></p>
+    <label><span class="name">断句档</span>
+      <select id="asr-merge">
+        <option value="高">高（300ms）</option>
+        <option value="中">中（600ms，推荐）</option>
+        <option value="低">低（1000ms）</option>
+      </select></label>
+    <label><span class="name">语音情绪（SER）</span><input type="checkbox" id="asr-ser"></label>
+    <label><span class="name">声纹识别</span><input type="checkbox" id="asr-speaker"></label>
+    <p class="hint"><a href="/people" target="_blank" style="color:#5b8cff">档案管理 →</a>
+      （注册谁的声音、改备注、传照片、看样本）</p>
+  </section>
+
+  <!-- TTS -->
+  <section>
+    <h2>TTS 播报</h2>
+    <label><span class="name">引擎</span><select id="tts-engine"></select></label>
+    <p class="hint" id="tts-engine-hint"></p>
+    <label><span class="name">音色</span><select id="tts-voice"></select></label>
+    <div style="display:flex;gap:8px;align-items:center;margin:6px 0 6px">
+      <button id="btn-voice-preview" class="ghost" type="button"
+              style="padding:6px 14px;font-size:12px">试听音色</button>
+      <span class="hint" id="voice-preview-msg" style="margin:0"></span>
+    </div>
+    <p class="hint" style="margin:0 0 8px">试听文本：先帝创业未半而中道崩殂，今天下三分，益州疲弊，此诚危急存亡之秋也。</p>
+    <label><span class="name">发声设备</span>
+      <select id="tts-device"><option value="">自动（挑真实声卡）</option></select>
+    </label>
+    <p class="hint">自动会跳过 Steam/虚拟声卡；没声音时可在这里手动指定音箱。</p>
+    <label><span class="name">语音回答时播报</span><input type="checkbox" id="tts-speak"></label>
+    <p class="hint" id="tts-mode-hint">TTS 在独立环境跑，纯 CPU。回复已限长，现在一句约 3–5 秒出声。</p>
+    <p class="hint" id="tts-hint"></p>
+  </section>
+
+  <!-- 提示词（外置文件，改完立刻生效） -->
+  <section id="prompt-card">
+    <h2>提示词（外置，改完立刻生效）</h2>
+    <label><span class="name">人设与规则</span></label>
+    <textarea id="prompt-system" rows="9" spellcheck="false"
+              style="width:100%;box-sizing:border-box;font:12px/1.55 ui-monospace,Consolas,monospace;
+                     padding:10px;border-radius:8px;border:1px solid rgba(127,127,127,.35);
+                     background:rgba(127,127,127,.08);color:inherit;resize:vertical"></textarea>
+    <p class="hint" id="prompt-path"></p>
+    <div style="display:flex;gap:8px;align-items:center;margin:8px 0">
+      <button id="btn-prompt-save" class="ghost" type="button"
+              style="padding:6px 14px;font-size:12px">保存提示词</button>
+      <button id="btn-prompt-reset" class="ghost" type="button"
+              style="padding:6px 14px;font-size:12px">恢复默认</button>
+      <span class="hint" id="prompt-msg" style="margin:0"></span>
+    </div>
+    <p class="hint">存在 <code>config/prompts/system.md</code>；同目录还有
+      <code>no_camera.md</code>（没有画面时追加那段）、<code>intent.md</code>（把碎句拼成一句用的）、
+      <code>layout.json</code>（两段标题与字数上限）。
+      保存后**下一句话就用新的**，不用重启控制器。想让助手换个说话风格，改这里就行。</p>
+  </section>
+
+  <div id="svc-bar">
+    <span class="svc-title">服务状态</span>
+    <span class="svc" data-key="cv"><i class="dot"></i>CV</span>
+    <span class="svc" data-key="asr"><i class="dot"></i>ASR</span>
+    <span class="svc" data-key="llm"><i class="dot"></i>LLM</span>
+    <span class="svc" data-key="ctrl"><i class="dot"></i>Controller</span>
+    <span class="svc" data-key="tts"><i class="dot"></i>TTS</span>
+    <button class="ghost" id="btn-main" title="就绪后会自动打开">打开主控页</button>
+  </div>
+  <div id="log">（启动后这里显示服务日志）</div>
+</main>
+
+<footer>
+  <button class="primary" id="btn-save">保存设置</button>
+  <button class="primary" id="btn-start">保存并启动</button>
+  <button class="ghost" id="btn-dry">只预览（不真启动）</button>
+  <button class="danger" id="btn-stop">停止服务</button>
+  <span class="hint" id="msg"></span>
+</footer>
+
+<script>
+const $ = (id) => document.getElementById(id);
+let state = null;
+
+function fillSelect(el, items, value, label) {
+  el.innerHTML = "";
+  items.forEach((it) => {
+    const o = document.createElement("option");
+    o.value = it.id;
+    o.textContent = (it.id || "") + (it.size_gb ? `（${it.size_gb} GB）` : "")
+      + (it.hint ? ` — ${it.hint}` : "");
+    if (it.id === value) o.selected = true;
+    el.appendChild(o);
+  });
+}
+
+async function testApiConnection() {
+  const btn = $("btn-api-test");
+  const msg = $("api-test-msg");
+  const row = $("api-models-row");
+  const sel = $("llm-api-model-sel");
+  const base = $("llm-api-base").value.trim();
+  btn.disabled = true;
+  btn.textContent = "连接中…";
+  msg.style.color = "";
+  msg.textContent = "";
+  row.style.display = "none";
+  try {
+    const r = await fetch("/api/api-test", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ api_base: base, api_key: $("llm-api-key").value.trim() }),
+    });
+    const j = await r.json();
+    if (j.ok) {
+      msg.style.color = "var(--ok, #2e9e5b)";
+      msg.textContent = `连上了，发现 ${j.count} 个模型（${j.elapsed}s）`;
+      sel.innerHTML = "";
+      for (const m of (j.models || [])) {
+        const o = document.createElement("option");
+        o.value = m;
+        o.textContent = m;
+        sel.appendChild(o);
+      }
+      row.style.display = (j.models || []).length ? "" : "none";
+      // 当前模型名若不在列表里，就用第一个
+      const cur = $("llm-api-model").value.trim();
+      if (sel.options.length) {
+        sel.value = (cur && [...sel.options].some(o => o.value === cur))
+          ? cur : sel.options[0].value;
+        $("llm-api-model").value = sel.value;
+      }
+    } else {
+      msg.style.color = "var(--danger, #c0392b)";
+      msg.textContent = j.error || "连接失败";
+    }
+  } catch (e) {
+    msg.style.color = "var(--danger, #c0392b)";
+    msg.textContent = "请求失败：" + e;
+  } finally {
+    btn.disabled = false;
+    btn.textContent = "测试连接";
+  }
+}
+
+async function previewVoice() {
+  const btn = $("btn-voice-preview");
+  const msg = $("voice-preview-msg");
+  const voice = ($("tts-voice") || {}).value || "Yuewen";
+  const engine = ($("tts-engine") || {}).value || "moss";
+  btn.disabled = true;
+  btn.textContent = "合成中…";
+  msg.style.color = "";
+  msg.textContent = engine === "api"
+    ? "云端合成中，一般 2–3 秒…"
+    : "首次要加载模型（约 1–2 分钟），之后走缓存很快…";
+  let tick = 0;
+  const timer = setInterval(() => {
+    tick += 1;
+    if (tick >= 1) msg.textContent = `合成中…已等 ${tick * 5} 秒（首次慢是正常的）`;
+  }, 5000);
+  try {
+    const r = await fetch("/api/tts/preview", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ voice, engine }),
+    });
+    const j = await r.json();
+    if (j.ok) {
+      msg.style.color = "var(--ok, #2e9e5b)";
+      const bits = [];
+      if (j.dur) bits.push(`${j.dur}s 音频`);
+      if (j.cached) bits.push("用缓存");
+      else if (j.synth_sec) bits.push(`合成 ${j.synth_sec}s`);
+      if (j.device) bits.push(j.device);
+      msg.textContent = `已播放：${voice}` + (bits.length ? ` · ${bits.join(" · ")}` : "");
+    } else {
+      msg.style.color = "var(--danger, #c0392b)";
+      msg.textContent = j.error || "试听失败";
+    }
+  } catch (e) {
+    msg.style.color = "var(--danger, #c0392b)";
+    msg.textContent = "请求失败：" + e;
+  } finally {
+    clearInterval(timer);
+    btn.disabled = false;
+    btn.textContent = "试听音色";
+  }
+}
+
+function syncBackendUI() {
+  const ext = $("llm-backend").value === "openai";
+  $("api-box").style.display = ext ? "block" : "none";
+  document.body.classList.toggle("api-mode", ext);
+  // 切模式要立刻重算预算：外部 API 不该再把本机模型算进去
+  if (typeof refreshEstimate === "function") refreshEstimate();
+  $("backend-hint").textContent = ext
+    ? "外部 API：不启动本机模型（下面「LLM 大模型」开关会灰掉），省下的显存留给语音播报。"
+    : "本机：完全离线，用本机显卡跑模型。";
+  // 外部 API 下视觉多半不支持，提示一下
+  const vh = $("vision-hint");
+  if (vh) {
+    vh.textContent = ext
+      ? "外部 API 一般不收图片，视觉会自动按关处理。"
+      : "自动：加载了投影器的模型会自己开；关掉则不抓图。";
+  }
+}
+
+function payload() {
+  return {
+    services: {
+      cv: $("svc-cv").checked, asr: $("svc-asr").checked,
+      llm: $("svc-llm").checked, tts: $("svc-tts").checked,
+    },
+    llm: {
+      model: $("llm-model").value,
+      model_path: (llmMeta[$("llm-model").value] || {}).path || "",
+      mmproj_path: (llmMeta[$("llm-model").value] || {}).mmproj || "",
+      draft_path: (llmMeta[$("llm-model").value] || {}).draft || "",
+      ctx: parseInt($("llm-ctx").value, 10),
+      context_turns: parseInt($("llm-context-turns").value || "10", 10),
+      context_ttl_sec: (parseFloat($("llm-context-min").value || "0") || 0) * 60,
+      ngl: parseInt($("llm-ngl").value, 10),
+      fa: $("llm-fa").checked,
+      reasoning_budget: $("llm-no-think").checked ? 0 : -1,
+      vision_mode: ($("llm-vision") || {}).value || "auto",
+      backend: $("llm-backend").value,
+      api_base: $("llm-api-base").value.trim(),
+      api_key: $("llm-api-key").value.trim(),   // 留空 = 保留原密钥
+      api_model: $("llm-api-model").value.trim(),
+    },
+    cv: {
+      affect: $("cv-affect").checked, yolo: $("cv-yolo").checked,
+      affect_device: $("cv-affect-device").value,
+      affect_profile: $("cv-affect-profile").value,
+      custom_interval_sec: parseFloat($("cv-custom-sec").value) || 3.0,
+    },
+    asr: {
+      ser: $("asr-ser").checked, speaker: $("asr-speaker").checked,
+      merge_profile: $("asr-merge").value,
+      offline_engine: ($("asr-offline") || {}).value || "auto",
+    },
+    tts: { voice: $("tts-voice").value, speak: $("tts-speak").checked,
+           output_device: $("tts-device").value },
+    start_order: $("start-order").value,
+    model_dirs: ($("llm-dir").value || "").split(/[;\n]/).map(s => s.trim()).filter(Boolean),
+    lang: lang,
+    models: {
+      face: $("cv-face").value, asr: $("asr-model").value,
+      ser: state.models.ser, speaker: state.models.speaker,
+    },
+  };
+}
+
+function renderResource(res) {
+  const tb = $("resTable").querySelector("tbody");
+  tb.innerHTML = "";
+  res.parts.forEach((p) => {
+    const tr = document.createElement("tr");
+    tr.innerHTML = `<td>${p.name}</td><td>${p.vram.toFixed(2)}</td>
+      <td>${p.ram.toFixed(2)}</td><td class="hint">${p.note}</td>
+      <td class="hint">${p.basis}</td>`;
+    tb.appendChild(tr);
+  });
+  const tr = document.createElement("tr");
+  tr.className = "total";
+  tr.innerHTML = `<td>合计（不含桌面基线）</td>
+    <td>${res.total_vram_gb.toFixed(2)}</td><td>${res.total_ram_gb.toFixed(2)}</td>
+    <td colspan="2" class="hint">${res.over_vram || res.over_ram ? "超预算" : "在预算内"}</td>`;
+  tb.appendChild(tr);
+
+  const vCap = res.vram_budget_gb, rCap = res.ram_budget_gb;
+  const vPct = vCap ? Math.min(100, res.total_vram_gb / vCap * 100) : 0;
+  const rPct = rCap ? Math.min(100, res.total_ram_gb / rCap * 100) : 0;
+  $("vramBar").className = "bar" + (res.over_vram ? " over" : "");
+  $("vramBar").firstElementChild.style.width = vPct.toFixed(1) + "%";
+  $("ramBar").className = "bar" + (res.over_ram ? " over" : "");
+  $("ramBar").firstElementChild.style.width = rPct.toFixed(1) + "%";
+  $("vramLine").innerHTML = res.over_vram
+    ? `<span class="bad">显存超预算：需要 ${res.total_vram_gb.toFixed(2)} GB，
+       可用 ${vCap.toFixed(2)} GB（总 ${res.vram.total_gb} − 桌面 ${(res.vram.total_gb - vCap).toFixed(2)}）</span>`
+    : `显存：${res.total_vram_gb.toFixed(2)} / ${vCap.toFixed(2)} GB 可用`;
+  $("ramLine").innerHTML = res.over_ram
+    ? `<span class="bad">内存超预算：需要 ${res.total_ram_gb.toFixed(2)} GB，可用 ${rCap.toFixed(2)} GB</span>`
+    : `内存：${res.total_ram_gb.toFixed(2)} / ${rCap.toFixed(2)} GB 可用`;
+}
+
+function renderHardware(res) {
+  const v = res.vram, r = res.ram;
+  const c = res.cpu || {};
+  let html = `显卡 <b>${v.name || "未检测到"}</b> ${v.total_gb} GB`
+    + `（已用 ${v.used_gb}，空闲 ${v.free_gb}）　内存 ${r.total_gb} GB`
+    + `（空闲 ${r.free_gb}）`;
+  if (c.name) html += `　CPU ${c.name}${c.cores ? "（" + c.cores + " 线程）" : ""}`;
+  $("hw").innerHTML = html;
+}
+
+async function refreshEstimate() {
+  try {
+    const r = await fetch("/api/estimate", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload()),
+    });
+    const res = await r.json();
+    if (res.ok) { renderResource(res.resource); renderHardware(res.resource); }
+  } catch (e) { /* 忽略 */ }
+}
+
+let llmMeta = {};
+let lang = "zh";
+
+function showLlmHint() {
+  const m = llmMeta[$("llm-model").value] || {};
+  const bits = [];
+  if (m.vision) bits.push("视觉模型（会自动带上投影器）");
+  if (m.size_gb) bits.push(m.size_gb.toFixed(2) + " GB");
+  if (m.vram_need_gb) bits.push("约占显存 " + m.vram_need_gb.toFixed(2) + " GB");
+  $("llm-hint").textContent = bits.join(" · ");
+  const extra = [];
+  if (m.mmproj) extra.push("投影器：" + m.mmproj.split(/[\\/]/).pop()
+    + "（" + m.mmproj_gb.toFixed(2) + " GB）");
+  if (m.draft) extra.push("草稿：" + m.draft.split(/[\\/]/).pop()
+    + "（" + m.draft_gb.toFixed(2) + " GB，投机加速）");
+  $("llm-mmproj").textContent = extra.join(" ； ");
+}
+
+// ===== 语言模式：一键把「识别模型」切到对应引擎 =====
+// zh    → 含 x-asr 的模型（流式，中文最好）
+// multi → 含 whisper 的模型（整段，多语种含意大利语）
+// custom→ 不干预，跟着下面的「识别模型」走
+const LANG_MODES = {
+  zh: {
+    hit: function (id) { return id.indexOf("x-asr") >= 0; },
+    hint: "中文走流式 x-asr：边说边出字、带标点、延迟最低。",
+  },
+  multi: {
+    hit: function (id) { return id.indexOf("whisper") >= 0; },
+    hint: "外语（含意大利语）走 Whisper 整段：说完停顿约 0.5 秒才开始算，约 2 秒出字；"
+        + "中文会掉字，只说外语时用它。",
+  },
+  custom: { hit: null, hint: "跟下面的「识别模型」走，你自己挑。" },
+};
+
+function detectLangMode(id) {
+  const s = id || "";
+  if (s.indexOf("whisper") >= 0) return "multi";
+  if (s.indexOf("x-asr") >= 0) return "zh";
+  return "custom";
+}
+
+function showLangModeHint(mode) {
+  const h = $("asr-lang-hint");
+  if (!h) return;
+  const info = LANG_MODES[mode] || LANG_MODES.custom;
+  h.textContent = info.hint + "改完点「保存并启动」才生效（会重启服务）。";
+}
+
+function applyLangMode() {
+  const mode = $("asr-lang-mode").value;
+  const info = LANG_MODES[mode];
+  const sel = $("asr-model");
+  if (info && info.hit && sel) {
+    let hit = null;
+    for (let i = 0; i < sel.options.length; i++) {
+      if (info.hit(sel.options[i].value)) { hit = sel.options[i]; break; }
+    }
+    if (!hit) {
+      $("asr-lang-hint").textContent =
+        "没找到这个模式的模型（模型目录里可能缺文件），请用「自定义」手动选。";
+      return;
+    }
+    sel.value = hit.value;
+    showAsrHint();
+    showLangModeHint(mode);
+    refreshEstimate();
+    return;
+  }
+  showLangModeHint(mode);
+}
+
+function syncLangModeFromModel() {
+  const sel = $("asr-lang-mode");
+  if (!sel) return;
+  sel.value = detectLangMode($("asr-model").value);
+  showLangModeHint(sel.value);
+}
+
+function showAsrHint() {
+  const opt = $("asr-model").selectedOptions[0];
+  $("asr-hint").textContent = opt ? (opt.dataset.hint || "") : "";
+}
+
+function showOfflineHint() {
+  const sel = $("asr-offline");
+  if (!sel) return;
+  const opt = sel.selectedOptions[0];
+  $("asr-offline-hint").textContent = opt ? (opt.dataset.hint || "") : "";
+}
+
+function applyState(s) {
+  state = s;
+  llmMeta = {};
+  (s.options.llm || []).forEach(m => { llmMeta[m.id] = m; });
+  lang = (s.toggles && s.toggles.lang) || "zh";
+  const L = s.launcher;
+  $("svc-cv").checked = !!L.services.cv;
+  $("svc-asr").checked = !!L.services.asr;
+  $("svc-llm").checked = !!L.services.llm;
+  $("svc-tts").checked = !!L.services.tts;
+
+  const llmSel = $("llm-model");
+  llmSel.innerHTML = "";
+  (s.options.llm || []).forEach(m => {
+    const o = document.createElement("option");
+    o.value = m.id;
+    const mark = m.fit === "co" ? "" : (m.fit === "solo" ? "🟡 " : "🔴 ");
+    o.textContent = mark + (m.vision ? "👁 " : "") + m.id + "（" + m.size_gb + " GB）"
+      + (m.hint ? " — " + m.hint : "");
+    if (m.id === (L.llm.model || "")) o.selected = true;
+    llmSel.appendChild(o);
+  });
+  if (L.llm.model_path) {
+    const hit = (s.options.llm || []).find(m => m.path === L.llm.model_path);
+    if (hit) llmSel.value = hit.id;
+  }
+  $("llm-dir").value = (L.model_dirs || []).join("; ");
+  showLlmHint();
+  $("llm-ctx").value = String(L.llm.ctx || 4096);
+  $("llm-context-turns").value = String(L.llm.context_turns ?? 10);
+  // 模型来源（默认本机）
+  $("llm-backend").value = L.llm.backend || "local";
+  syncBackendUI();
+  if (!$("llm-backend").dataset.bound) {
+    $("llm-backend").addEventListener("change", syncBackendUI);
+    $("llm-backend").dataset.bound = "1";
+    $("btn-api-test").addEventListener("click", testApiConnection);
+    $("btn-voice-preview").addEventListener("click", previewVoice);
+    $("llm-api-model-sel").addEventListener("change", (ev) => {
+      $("llm-api-model").value = ev.target.value;
+    });
+  }
+  $("llm-api-base").value = L.llm.api_base || "";
+  $("llm-api-model").value = L.llm.api_model || "";
+  {
+    const k = $("llm-api-key");
+    k.value = "";
+    k.placeholder = L.llm.api_key_masked
+      ? ("已设置 " + L.llm.api_key_masked + "（留空 = 不修改）")
+      : "sk-…（留空 = 不修改）";
+  }
+  syncBackendUI();
+  $("llm-context-min").value = String(Math.round((L.llm.context_ttl_sec ?? 300) / 60));
+  $("llm-ngl").value = String(L.llm.ngl || 99);
+  $("llm-fa").checked = L.llm.fa !== false;
+  $("llm-no-think").checked = (L.llm.reasoning_budget ?? 0) === 0;
+  if ($("llm-vision")) $("llm-vision").value = (L.llm.vision_mode || "auto");
+
+  fillSelect($("cv-face"), s.options.face, s.models.face);
+  $("cv-affect").checked = !!s.toggles.affect;
+  $("cv-affect-device").value = s.toggles.affect_device || "cpu";
+  $("cv-affect-profile").value = s.toggles.affect_profile || "低";
+  $("cv-custom-sec").value = s.toggles.custom_interval_sec || 3.0;
+  const isCustom = $("cv-affect-profile").value === "自定义";
+  $("row-custom-sec").style.display = isCustom ? "flex" : "none";
+  $("cv-yolo").checked = !!s.toggles.yolo;
+
+  const asrSel = $("asr-model");
+  asrSel.innerHTML = "";
+  (s.options.asr || []).forEach(m => {
+    const o = document.createElement("option");
+    o.value = m.id;
+    o.textContent = m.id + (m.size_gb ? "（" + m.size_gb + " GB）" : "");
+    o.dataset.hint = m.hint || "";
+    if (m.id === s.models.asr) o.selected = true;
+    asrSel.appendChild(o);
+  });
+  showAsrHint();
+  // 配置里存的识别模型不在清单里（比如选到了 ASR/models/vad 这种辅助目录）→ 必须说出来
+  if (s.asr_model_ok === false && (s.options.asr || []).length) {
+    asrSel.value = s.options.asr[0].id;
+    $("asr-hint").className = "hint bad";
+    $("asr-hint").textContent = "注意：配置里存的是「" + (s.asr_model_saved || "空") +
+      "」，它不是能用的识别模型，已按「" + asrSel.value + "」显示；点「保存并启动」会改成这个。";
+  } else {
+    $("asr-hint").className = "hint";
+  }
+  $("asr-lang-mode").value = detectLangMode(s.models.asr || "");
+  showLangModeHint($("asr-lang-mode").value);
+  const offSel = $("asr-offline");
+  if (offSel) {
+    offSel.innerHTML = "";
+    (s.options.offline_asr || []).forEach(m => {
+      const o = document.createElement("option");
+      o.value = m.id;
+      o.textContent = m.name + (m.size_gb ? "（" + m.size_gb + " GB）" : "") +
+                      (m.ready === false ? " · 缺模型" : "");
+      o.dataset.hint = m.hint || "";
+      if (m.id === (s.models.offline_asr || "auto")) o.selected = true;
+      offSel.appendChild(o);
+    });
+    showOfflineHint();
+  }
+  $("asr-merge").value = s.toggles.merge_profile || "中";
+  $("asr-ser").checked = !!s.toggles.ser;
+  $("asr-speaker").checked = !!s.toggles.speaker;
+
+  // 发声设备：拉一次声卡列表（跳过虚拟设备）
+  (function loadAudioDevices() {
+    const devSel = $("tts-device");
+    if (!devSel) return;
+    const keep = (L.tts && L.tts.output_device) || "";
+    fetch("/api/audio-devices").then(function (r) { return r.json(); })
+      .then(function (j) {
+        devSel.innerHTML = '<option value="">自动（挑真实声卡）</option>';
+        (j.items || []).forEach(function (d) {
+          const o = document.createElement("option");
+          o.value = d.name;
+          o.textContent = d.name.slice(0, 40) + (d.default ? "（当前默认）" : "");
+          devSel.appendChild(o);
+        });
+        devSel.value = keep;
+        if (devSel.selectedIndex < 0) devSel.selectedIndex = 0;
+      })
+      .catch(function () { /* 拉不到就保持自动 */ });
+  })();
+
+  // 音色下拉交给「引擎选择器」那一段，按 /api/state 的 voices_by_engine 动态渲染。
+  // 2026-12-05 修：原来这里会拿 MOSS 的 16 个音色（s.options.tts）把下拉整个重填一遍，
+  // 于是"选了 teto、一按保存又变回 MOSS 的音色"——两套渲染在抢同一个下拉。
+  // 现在这一块**只**通知它同步，自己不碰音色清单。
+  if (window.__tts && window.__tts.sync) {
+    try { window.__tts.sync(s); } catch (e) {}
+  }
+  $("tts-speak").checked = L.tts.speak !== false;
+
+  $("start-order").value = L.start_order || "vision";
+  $("status").textContent = s.running ? "运行中" : "未启动";
+  $("status").className = "badge " + (s.running ? "ok" : "");
+  refreshEstimate();
+}
+
+async function load() {
+  const s = await (await fetch("/api/state")).json();
+  if (s.ok) applyState(s); else $("msg").textContent = "读取失败：" + s.error;
+}
+
+document.querySelectorAll("input,select").forEach((el) => {
+  el.addEventListener("change", refreshEstimate);
+});
+
+$("llm-model").addEventListener("change", showLlmHint);
+$("asr-model").addEventListener("change", () => { showAsrHint(); syncLangModeFromModel(); });
+$("asr-lang-mode").addEventListener("change", applyLangMode);
+$("asr-offline").addEventListener("change", showOfflineHint);
+$("cv-affect-profile").addEventListener("change", () => {
+  $("row-custom-sec").style.display =
+    $("cv-affect-profile").value === "自定义" ? "flex" : "none";
+  refreshEstimate();
+});
+
+$("btn-rescan").addEventListener("click", async () => {
+  const dirs = ($("llm-dir").value || "").split(/[;\n]/).map(s => s.trim()).filter(Boolean);
+  $("rescan-msg").textContent = "扫描中…";
+  try {
+    const r = await fetch("/api/rescan", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ dirs }),
+    });
+    const j = await r.json();
+    if (!j.ok) { $("rescan-msg").textContent = "失败：" + j.error; return; }
+    const cur = $("llm-model").value;
+    state.options.llm = j.llm;
+    state.options.tts = j.tts;
+    state.options.asr = j.asr;
+    const sel = $("llm-model");
+    sel.innerHTML = "";
+    j.llm.forEach(m => {
+      llmMeta[m.id] = m;
+      const o = document.createElement("option");
+      o.value = m.id;
+      o.textContent = (m.vision ? "👁 " : "") + m.id + "（" + m.size_gb + " GB）"
+        + (m.hint ? " — " + m.hint : "");
+      if (m.id === cur) o.selected = true;
+      sel.appendChild(o);
+    });
+    showLlmHint();
+    $("rescan-msg").textContent = "扫描到 " + j.llm.length + " 个聊天模型";
+  } catch (e) { $("rescan-msg").textContent = "扫描失败"; }
+});
+
+document.querySelectorAll("button[data-preset]").forEach((b) => {
+  b.addEventListener("click", async () => {
+    const r = await fetch("/api/preset/" + encodeURIComponent(b.dataset.preset),
+      { method: "POST" });
+    const j = await r.json();
+    if (!j.ok) { $("msg").textContent = j.error; return; }
+    applyState({ ...state, launcher: { ...state.launcher, ...j.payload } });
+    $("msg").textContent = "已套用预设：" + j.preset + "（记得点保存）";
+  });
+});
+
+async function save() {
+  const r = await fetch("/api/save", {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload()),
+  });
+  const j = await r.json();
+  if (j.ok) { applyState(j.state); $("msg").textContent = "已保存"; }
+  else $("msg").textContent = "保存失败：" + j.error;
+  return j.ok;
+}
+
+$("btn-save").addEventListener("click", save);
+
+// ============ 服务状态灯 + 就绪后自动打开主控页 ============
+let _autoOpened = false;
+let _armed = false;          // 点过「保存并启动」才允许自动开
+
+async function refreshServices() {
+  let j;
+  try {
+    const r = await fetch("/api/services", { cache: "no-store" });
+    j = await r.json();
+  } catch (e) { return; }
+  for (const it of j.items || []) {
+    const el = document.querySelector(`#svc-bar .svc[data-key="${it.key}"]`);
+    if (!el) continue;
+    el.classList.toggle("on", !!it.up);
+    el.classList.toggle("off", !it.up && it.enabled);
+    el.classList.toggle("disabled", !it.enabled);
+  }
+  if (j.ready && _armed && !_autoOpened) {
+    _autoOpened = true;
+    const msg = $("msg");
+    if (msg) msg.textContent = "全部就绪 → 正在打开主控页…";
+    window.open("http://127.0.0.1:8095/", "_blank");
+  }
+}
+setInterval(refreshServices, 2000);
+setTimeout(refreshServices, 300);
+document.addEventListener("visibilitychange", () => { if (!document.hidden) refreshServices(); });
+
+const _btnMain = $("btn-main");
+if (_btnMain) _btnMain.addEventListener("click", () => window.open("http://127.0.0.1:8095/", "_blank"));
+
+$("btn-start").addEventListener("click", async () => {
+  if (!(await save())) return;
+  _armed = true; _autoOpened = false;
+  refreshServices();
+  const r = await fetch("/api/start", {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ dry_run: false }),
+  });
+  const j = await r.json();
+  $("msg").textContent = j.ok ? "已启动（pid " + j.pid + "），看下面日志" : "启动失败：" + j.error;
+  if (j.ok) attachLogs();
+});
+
+$("btn-dry").addEventListener("click", async () => {
+  if (!(await save())) return;
+  const r = await fetch("/api/start", {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ dry_run: true }),
+  });
+  const j = await r.json();
+  $("msg").textContent = j.ok ? "已执行预览启动" : "预览失败：" + j.error;
+  if (j.ok) attachLogs();
+});
+
+$("btn-stop").addEventListener("click", async () => {
+  const r = await fetch("/api/stop", { method: "POST" });
+  const j = await r.json();
+  $("msg").textContent = j.ok ? "已停止：" + (j.note || "") : "停止失败：" + j.error;
+  $("status").textContent = "未启动";
+});
+
+let logES = null;
+function attachLogs() {
+  if (logES) return;
+  logES = new EventSource("/api/logs");
+  logES.onmessage = (e) => {
+    const box = $("log");
+    box.textContent += e.data + "\n";
+    box.scrollTop = box.scrollHeight;
+  };
+}
+
+load();
+setInterval(async () => {
+  try {
+    const r = await (await fetch("/api/health")).json();
+    $("status").textContent = r.running ? "运行中" : "未启动";
+    $("status").className = "badge " + (r.running ? "ok" : "");
+  } catch (e) {}
+}, 3000);
+</script>
+
+<script>
+/* 主题切换：手动选择 > 系统偏好；只操作 <html data-theme>，不动其他逻辑 */
+(function () {
+  var KEY = "assistant-theme";
+  var root = document.documentElement;
+  function sysDark() {
+    return window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches;
+  }
+  function apply(mode) {
+    root.setAttribute("data-theme", mode);
+    var btn = document.getElementById("__themeBtn");
+    if (btn) {
+      btn.querySelector(".ic").textContent = mode === "dark" ? "☀️" : "🌙";
+      btn.querySelector(".tx").textContent = mode === "dark" ? "白天" : "黑夜";
+    }
+  }
+  var saved = null;
+  try { saved = localStorage.getItem(KEY); } catch (e) {}
+  apply(saved || (sysDark() ? "dark" : "light"));
+
+  function mount() {
+    var bar = document.querySelector(".topbar") || document.querySelector("header");
+    if (!bar || document.getElementById("__themeBtn")) return;
+    var btn = document.createElement("button");
+    btn.id = "__themeBtn";
+    btn.className = "theme-btn";
+    btn.type = "button";
+    btn.innerHTML = '<span class="ic">🌙</span><span class="tx">黑夜</span>';
+    btn.title = "切换白天 / 黑夜";
+    btn.addEventListener("click", function () {
+      var next = root.getAttribute("data-theme") === "dark" ? "light" : "dark";
+      apply(next);
+      try { localStorage.setItem(KEY, next); } catch (e) {}
+    });
+    bar.appendChild(btn);
+    apply(root.getAttribute("data-theme") || "light");
+  }
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", mount);
+  } else { mount(); }
+})();
+</script>
+
+<script>
+/* 中英文切换：按原文精确匹配替换文本节点；不改变布局与逻辑 */
+(function () {
+  var DICT = {
+    "家庭助手 · 启动设置": "Assistant · Launcher",
+    "资源占用清单": "Resource budget",
+    "（显存/内存按当前选择估算，超预算标红）": "(estimated VRAM/RAM; red = over budget)",
+    "组件": "Component", "显存 GB": "VRAM GB", "内存 GB": "RAM GB",
+    "说明": "Notes", "依据": "Basis",
+    "合计（不含桌面基线）": "Total (excl. desktop baseline)",
+    "在预算内": "within budget", "超预算": "over budget",
+    "预设方案": "Presets",
+    "点预设只是填表，仍需点“保存设置”才会写进配置。":
+      "Presets only fill the form; press Save to apply.",
+    "要启动哪些服务": "Services to start",
+    "启动顺序": "Start order",
+    "视觉优先（先等摄像头画面）": "Vision first (wait for camera)",
+    "语音优先（先等麦克风）": "Voice first (wait for mic)",
+    "一起起（最快看到服务全在）": "All at once (fastest)",
+    "优先项会先起它、等端口就绪（最多 30 秒）再起其余服务。":
+      "The priority service starts first; others wait until its port is ready (max 30s).",
+    "LLM": "LLM", "模型目录": "Model folder", "重新扫描模型": "Rescan models",
+    "模型": "Model", "上下文长度": "Context", "放到显卡的层数": "GPU layers",
+    "Flash Attention": "Flash Attention",
+    "关闭\"思考\"（更快更稳）": "Disable thinking (faster)",
+    "视觉模式（看图）": "Vision mode",
+    "自动（模型支持就开）": "Auto (if model supports)",
+    "强制开（每问带一张图）": "Force on (1 image per turn)",
+    "关（省显存 / 保隐私）": "Off (save VRAM / privacy)",
+    "自动：加载了投影器的模型会自己开；关掉则不抓图。": "Auto: enables itself when a projector is loaded; Off never captures.",
+    "强制开：每次提问抓一张摄像头画面一起发（需要 CV 在跑）。": "Force on: attaches one camera frame per request (needs CV running).",
+    "已关闭：不抓图；视觉模型也能当纯文本用，省显存又保隐私。": "Off: no capture. Vision models still work as text-only.",
+    "自动：加载了投影器的视觉模型会自己开；纯文本模型不受影响。": "Auto: vision models with a projector enable themselves.",
+    "2048（省显存）": "2048 (less VRAM)", "4096（推荐）": "4096 (recommended)",
+    "8192（吃 KV）": "8192 (heavy KV)",
+    "99（全部，最快）": "99 (all, fastest)", "30（部分，慢一倍）": "30 (partial, ~half speed)",
+    "CV 视觉": "CV · Vision", "人脸模型": "Face model", "表情分析": "Affect",
+    "表情跑在哪": "Affect device",
+    "CPU（省显存，约 5 秒一次）": "CPU (saves VRAM, ~5s)",
+    "GPU（快，但占约 0.45GB）": "GPU (fast, ~0.45GB)",
+    "表情采样档": "Affect interval",
+    "高（1.2 秒）": "High (1.2s)", "中（3 秒）": "Medium (3s)", "低（5 秒）": "Low (5s)",
+    "自定义…": "Custom…", "自定义间隔（秒）": "Custom interval (s)",
+    "YOLO 物体检测": "YOLO detection",
+    "ASR 语音": "ASR · Speech", "识别模型": "ASR model", "断句档": "Sentence gap",
+    "语言模式": "Language mode",
+    "中文 · 快（边说边出字，带标点）": "Chinese · fast (live, punctuated)",
+    "意大利语 / 多语种 · 准（说完才出字）": "Italian / multilingual · accurate (after pause)",
+    "自定义（跟下面的识别模型走）": "Custom (follow the model below)",
+    "高（300ms）": "High (300ms)", "中（600ms，推荐）": "Medium (600ms, recommended)",
+    "低（1000ms）": "Low (1000ms)",
+    "语音情绪（SER）": "Speech emotion (SER)", "声纹识别": "Speaker ID",
+    "TTS 播报": "TTS · Speech output", "音色": "Voice",
+    "语音回答时播报": "Speak replies aloud",
+    "保存设置": "Save", "保存并启动": "Save & start",
+    "只预览（不真启动）": "Preview only", "停止服务": "Stop",
+    "未启动": "stopped", "运行中": "running",
+    "省显存": "Low VRAM", "平衡": "Balanced", "质量优先": "Quality",
+    "视觉（MiniCPM-V）": "Vision (MiniCPM-V)",
+    "（嗯）": "(mm)"
+  };
+  var PAIRS = [["黑夜", "Dark"], ["白天", "Light"]];
+  var KEY = "assistant-lang";
+  var lang = "zh";
+
+  function walk(apply) {
+    var w = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT, null);
+    var n;
+    while ((n = w.nextNode())) {
+      var s = n.nodeValue;
+      if (!s) continue;
+      var trimmed = s.trim();
+      if (!trimmed) continue;
+      if (apply === "en") {
+        if (DICT[trimmed]) {
+          n.nodeValue = s.replace(trimmed, DICT[trimmed]);
+        }
+      } else {
+        for (var k in DICT) {
+          if (DICT[k] === trimmed) { n.nodeValue = s.replace(trimmed, k); break; }
+        }
+      }
+    }
+    document.querySelectorAll("option").forEach(function (o) {
+      var txt = o.textContent.trim();
+      if (apply === "en" && DICT[txt]) o.textContent = DICT[txt];
+      else if (apply === "zh") {
+        for (var k in DICT) if (DICT[k] === txt) { o.textContent = k; break; }
+      }
+    });
+    document.querySelectorAll("[placeholder]").forEach(function (el) {
+      var ph = el.getAttribute("placeholder");
+      if (apply === "en" && ph && ph.indexOf("可留空") >= 0)
+        el.setAttribute("placeholder", "optional, e.g. D:\\models");
+    });
+  }
+
+  function paint(mode) {
+    lang = mode;
+    walk(mode);
+    var btn = document.getElementById("__langBtn");
+    if (btn) btn.querySelector(".tx").textContent = mode === "en" ? "中文" : "EN";
+    document.documentElement.setAttribute("lang", mode === "en" ? "en" : "zh-CN");
+  }
+
+  function mount() {
+    var bar = document.querySelector("header") || document.querySelector(".topbar");
+    if (!bar || document.getElementById("__langBtn")) return;
+    var btn = document.createElement("button");
+    btn.id = "__langBtn";
+    btn.className = "theme-btn";
+    btn.type = "button";
+    btn.innerHTML = '<span class="tx">EN</span>';
+    btn.title = "Language / 语言";
+    btn.addEventListener("click", function () {
+      var next = lang === "en" ? "zh" : "en";
+      paint(next);
+      try { localStorage.setItem(KEY, next); } catch (e) {}
+      if (window.__applyLangToState) window.__applyLangToState(next);
+    });
+    bar.appendChild(btn);
+    var saved = null;
+    try { saved = localStorage.getItem(KEY); } catch (e) {}
+    paint(saved === "en" ? "en" : "zh");
+  }
+  window.__setLang = paint;
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", mount);
+  } else { mount(); }
+})();
+</script>
+<script>
+/* ================= 引擎 / 音色 / 语言 的选择器（独立于原有加载流程） ================= */
+(function () {
+  let STATE = null;
+  // 服务端在发页面时把 index.html 的修改时间注入到这里；页面运行中定时对一次，
+  // 对不上就说明这张标签页是旧的（旧 JS 会把新引擎的音色列成 MOSS 的那 16 个）。
+  const UI_BUILD = "__UI_BUILD__";
+  let VOICES_BY_ENGINE = {};   // 来自 /api/state 的 voices_by_engine：{引擎: [音色…]}，每次现取
+  let NO_TABLE = false;        // 后端没给这张表时置真：界面上要说出来，不许拿别的引擎顶
+  let ENGINE_NOTE = "";        // 「你配的引擎现在用不了」这类提醒，拼在引擎说明后面
+  const ALL_LANGS = [];        // 语言码 → 中文名
+  const ASR_MODELS = [];
+
+  const $id = (x) => document.getElementById(x);
+
+  /* 旧标签页自检：界面改过以后，旧页面必须自己吭一声，不能静悄悄把音色列成别的引擎的 */
+  function uiStaleBanner() {
+    if ($id("ui-stale")) return;
+    const d = document.createElement("div");
+    d.id = "ui-stale";
+    d.style.cssText = "position:fixed;left:50%;top:14px;transform:translateX(-50%);z-index:99999;"
+      + "background:#fde68a;color:#7c2d12;border:1px solid #d97706;border-radius:10px;"
+      + "padding:10px 16px;font:14px/1.45 system-ui,'Microsoft YaHei',sans-serif;"
+      + "box-shadow:0 8px 24px rgba(0,0,0,.22);cursor:pointer";
+    d.title = "点一下刷新";
+    d.textContent = "启动器界面已更新（这张是旧页面，音色清单可能是旧的）—— 点这里刷新";
+    d.onclick = () => location.reload();
+    document.body.appendChild(d);
+  }
+  if (!/^__/.test(UI_BUILD)) {
+    setInterval(async () => {
+      try {
+        const r = await (await fetch("/api/ui-build")).json();
+        if (r.build && r.build !== UI_BUILD) uiStaleBanner();
+      } catch (e) {}
+    }, 15000);
+  }
+
+  function fill(sel, items, cur, groupOf) {
+    if (!sel) return;
+    sel.innerHTML = "";
+    let lastGroup = null;
+    let og = null;
+    items.forEach((it) => {
+      const g = groupOf ? groupOf(it) : null;
+      if (g !== null && g !== lastGroup) {
+        og = document.createElement("optgroup");
+        og.label = g;
+        sel.appendChild(og);
+        lastGroup = g;
+      }
+      const o = document.createElement("option");
+      o.value = it.id;
+      o.textContent = it.name || it.id;
+      if (it.hint) o.title = it.hint;
+      if (it.ready === false) o.textContent += "（缺件）";
+      (og || sel).appendChild(o);
+    });
+    if (cur) {
+      const hit = items.find((x) => x.id === cur);
+      if (hit) sel.value = cur;
+    }
+  }
+
+  let VOICE_MEM = {};          // 本页内每个引擎"上次选了哪个音色"，切回来时还原（不写配置）
+  let curEngine = null;
+
+  function renderVoices() {
+    const eng = $id("tts-engine") ? $id("tts-engine").value : "";
+    const sel = $id("tts-voice");
+    const hint = $id("tts-engine-hint");
+    if (!sel) return;
+    // 换引擎之前，先把上一个引擎选中的音色记下来，免得切回去又变回默认
+    if (curEngine && curEngine !== eng && sel.value) VOICE_MEM[curEngine] = sel.value;
+    curEngine = eng;
+    const engines = (STATE && STATE.tts_engines) || [];
+    const e = engines.find((x) => x.id === eng);
+    // 清单**只**从 voices_by_engine 按引擎取；不再有"不认识就退回 MOSS"这种兜底
+    const known = !NO_TABLE && Object.prototype.hasOwnProperty.call(VOICES_BY_ENGINE, eng);
+    const items = known ? (VOICES_BY_ENGINE[eng] || []) : [];
+    const prev = sel.value;
+    const savedVoice = ((STATE && STATE.launcher) || {}).tts
+      ? (((STATE.launcher || {}).tts) || {}).voice : "";
+    // 选中优先级：这个引擎上次选过的 > 当前下拉里还是这个引擎的值 > 配置里存的值 > 引擎默认
+    const fallback = (e && e.voice) || (items[0] && items[0].id) || "";
+    const has = (v) => !!v && items.some((x) => x.id === v);
+    const keep = has(prev) ? prev
+      : (has(VOICE_MEM[eng]) ? VOICE_MEM[eng]
+      : (has(savedVoice) ? savedVoice : fallback));
+    sel.innerHTML = "";
+    items.forEach((it) => {
+      const o = document.createElement("option");
+      o.value = it.id;
+      o.textContent = it.name || it.id;
+      if (it.hint) o.title = it.hint;
+      if (it.ready === false) o.textContent += "（缺件）";
+      sel.appendChild(o);
+    });
+    if (keep && items.some((x) => x.id === keep)) sel.value = keep;
+    if (hint) {
+      hint.textContent = (((e && e.hint) ? e.hint : "")
+        + (ENGINE_NOTE ? " " + ENGINE_NOTE : "")).trim();
+    }
+    const th = $id("tts-hint");
+    if (th) {
+      // 不认识的引擎必须喊出来，绝不拿别的引擎的音色顶（2026-12-05 用户报的那次）
+      th.textContent = NO_TABLE
+        ? "后端没返回音色分组表（页面比启动器新）—— 请重启启动器，先别在这个页面上选音色"
+        : (!known
+            ? ("页面不认识「" + (eng || "空") + "」这个引擎（页面比配置旧），请按 Ctrl+F5 刷新")
+            : (items.length
+                ? ("当前引擎音色 " + items.length + " 个（缺零件的会标出来）")
+                : "这个引擎的音色清单是空的（查 config/tts_voices.json）"));
+    }
+    const mh = $id("tts-mode-hint");
+    if (mh) {
+      // 每个引擎的说明也来自配置表（engines.<key>.mode_hint），页面不再写死文案
+      mh.textContent = (e && e.mode_hint) || "TTS 在独立环境里跑；具体说明见上面那一行。";
+    }
+  }
+
+  function modelLangs(id) {
+    const m = ASR_MODELS.find((x) => x.id === id);
+    return (m && m.langs) || ["auto"];
+  }
+
+  function renderLangs(keep) {
+    const sel = $id("asr-lang");
+    if (!sel) return;
+    const msel = $id("asr-model");
+    const allowed = modelLangs(msel ? msel.value : "");
+    const want = keep || sel.value || "auto";
+    const q = ($id("asr-lang-search") || {}).value || "";
+    const kw = q.trim().toLowerCase();
+    const items = ALL_LANGS.filter((l) => allowed.includes(l.id))
+      .filter((l) => !kw || l.name.toLowerCase().includes(kw) || l.id.toLowerCase().includes(kw));
+    const groups = new Map();
+    items.forEach((l) => {
+      const g = (l.id === "auto") ? "推荐" : "全部语言";
+      if (!groups.has(g)) groups.set(g, []);
+      groups.get(g).push(l);
+    });
+    sel.innerHTML = "";
+    groups.forEach((arr, gname) => {
+      const og = document.createElement("optgroup");
+      og.label = gname;
+      arr.forEach((l) => {
+        const o = document.createElement("option");
+        o.value = l.id;
+        o.textContent = l.name + "  " + l.id;
+        og.appendChild(o);
+      });
+      sel.appendChild(og);
+    });
+    if ([...sel.options].some((o) => o.value === want)) sel.value = want;
+    else sel.value = "auto";
+    const hint = $id("asr-lang-hint");
+    if (hint) {
+      hint.textContent = "这个模型能认 " + (allowed.length - 1) + " 种语言；"
+        + "选到它不认的语言会自动换成支持该语言的模型。";
+    }
+  }
+
+  function ensureModelSupportsLang(code) {
+    const msel = $id("asr-model");
+    if (!msel || !code || code === "auto") return;
+    if (modelLangs(msel.value).includes(code)) return;
+    const cand = ASR_MODELS.find((m) => (m.langs || []).includes(code));
+    if (cand) {
+      msel.value = cand.id;
+      renderLangs(code);
+    }
+  }
+
+  /** 把一份 /api/state 应用到这个 TTS 区：引擎下拉 + 音色下拉 + 选中项，全部按表来。
+   *  两处会调它：本段的 boot()，以及主脚本精修后的 applyState()（保存/套用预设之后）。
+   *  幂等：重复调用只是重新按当前配置渲染一次。 */
+  function sync(s) {
+    if (!s) return;
+    STATE = s;
+    // 只认后端给的这张分组表，**页面里不写死任何引擎名**
+    // （写死过就出过事：新引擎的音色被列成了 MOSS 那 16 个）
+    const byEngine = s.voices_by_engine || {};
+    VOICES_BY_ENGINE = byEngine;
+    NO_TABLE = !Object.keys(byEngine).length;
+    const L = (s.launcher || {}).tts || {};
+    const engList = s.tts_engines || [];
+    const engIds = engList.map((x) => x.id);
+    // 配置里选的引擎可能"现在用不了"（例如 DeepSeek 的 Key 被删了，那一项就不显示）。
+    // 这时下拉会落到第一个能用的，但必须说清楚，别让人以为配置被自己改了。
+    ENGINE_NOTE = (L.engine && engIds.indexOf(L.engine) < 0)
+      ? ("（配置里选的「" + L.engine + "」现在用不了，已显示可用的「"
+         + ((engList[0] || {}).id || "") + "」；点保存会按这个下拉框的值写回去）")
+      : "";
+    // 保留用户已经选中的那个引擎：主脚本的 applyState 有可能比用户的手慢半拍才到，
+    // 硬写成配置值就会把他刚切过去的引擎弹回来（2026-12-06 界面验证里就撞上了）。
+    const curSel = $id("tts-engine") ? $id("tts-engine").value : "";
+    const keepSel = (curSel && engIds.indexOf(curSel) >= 0)
+      ? curSel : (L.engine || ((s.tts_engines || [])[0] || {}).id);
+    fill($id("tts-engine"), engList, keepSel);
+    renderVoices();
+    // 只有"下拉就是这个引擎"时才把配置里的音色套上去；换了引擎就别拿别的引擎的值盖它
+    if (L.engine && $id("tts-engine") && $id("tts-engine").value === L.engine
+        && L.voice && $id("tts-voice")) {
+      const has = [...$id("tts-voice").options].some((o) => o.value === L.voice);
+      if (has) $id("tts-voice").value = L.voice;
+    }
+  }
+  // 给主脚本用：保存 / 套预设之后由它来重绘，避免两边各写一套
+  window.__tts = { sync: function (s) { try { sync(s); } catch (e) {} } };
+
+  async function boot() {
+    let st0;
+    try {
+      st0 = await (await fetch("/api/state")).json();
+    } catch (e) {
+      return;
+    }
+    (st0.langs || []).forEach((l) => ALL_LANGS.push(l));
+    (st0.asr_models || []).forEach((m) => ASR_MODELS.push(m));
+    sync(st0);
+
+    if ($id("tts-engine")) $id("tts-engine").addEventListener("change", renderVoices);
+
+    // 识别语言
+    const msel = $id("asr-model");
+    renderLangs(STATE.asr_language || "auto");
+    if ($id("asr-lang-search")) {
+      $id("asr-lang-search").addEventListener("input", () => renderLangs($id("asr-lang").value));
+    }
+    if ($id("asr-lang")) {
+      $id("asr-lang").addEventListener("change", (ev) => ensureModelSupportsLang(ev.target.value));
+    }
+    if (msel) {
+      msel.addEventListener("change", () => {
+        const cur = $id("asr-lang").value;
+        renderLangs(cur);
+        ensureModelSupportsLang($id("asr-lang").value);
+      });
+    }
+
+    // 试听：换成带引擎参数的版本（克隆节点去掉旧监听）
+    const oldBtn = $id("btn-voice-preview");
+    if (oldBtn) {
+      const btn = oldBtn.cloneNode(true);
+      oldBtn.replaceWith(btn);
+      btn.addEventListener("click", async () => {
+        const msg = $id("voice-preview-msg");
+        btn.disabled = true;
+        const old = btn.textContent;
+        btn.textContent = "合成中…";
+        try {
+          const r = await (await fetch("/api/tts/preview", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              voice: $id("tts-voice").value,
+              engine: $id("tts-engine").value,
+            }),
+          })).json();
+          if (msg) msg.textContent = r.ok ? ("已播放 " + (r.dur || "?") + "s 音频") : ("失败：" + (r.error || ""));
+        } catch (e) {
+          if (msg) msg.textContent = "失败：" + e;
+        } finally {
+          btn.disabled = false;
+          btn.textContent = old;
+        }
+      });
+    }
+
+    // 保存时把引擎和识别语言一起送出去
+    if (typeof window.payload === "function") {
+      const orig = window.payload;
+      window.payload = function () {
+        const p = orig();
+        p.tts = p.tts || {};
+        if ($id("tts-engine")) p.tts.engine = $id("tts-engine").value;
+        p.asr = p.asr || {};
+        if ($id("asr-lang")) p.asr.language = $id("asr-lang").value;
+        return p;
+      };
+    }
+  }
+
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", boot);
+  else boot();
+})();
+</script>
+
+<script>
+/* ================= 提示词：外置文件 + 界面编辑（改完下一句话生效） ================= */
+(function () {
+  const el = (x) => document.getElementById(x);
+  const area = el("prompt-system");
+  if (!area) return;
+
+  async function loadPrompt(afterMsg) {
+    try {
+      const j = await (await fetch("/api/prompt", { cache: "no-store" })).json();
+      if (!j.ok) throw new Error(j.error || "读取失败");
+      const f = (j.files || {}).system || {};
+      area.value = f.text || "";
+      el("prompt-path").textContent = "文件：" + (f.path || "(未配置)")
+        + (f.exists ? "" : "（还没有这个文件，保存会新建）");
+      const w = (j.warnings || []);
+      el("prompt-msg").textContent = afterMsg
+        ? afterMsg
+        : (w.length ? ("提示：" + w.join("；"))
+           : ("已加载 · 上限 闲聊 " + (j.layout || {}).limit_chat + " 字 / 提问 "
+              + (j.layout || {}).limit_ask + " 字"));
+    } catch (e) {
+      el("prompt-msg").textContent = "读取失败：" + e;
+    }
+  }
+
+  el("btn-prompt-save").addEventListener("click", async () => {
+    const b = el("btn-prompt-save");
+    b.disabled = true;
+    b.textContent = "保存中…";
+    try {
+      const r = await fetch("/api/prompt", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ system: area.value }),
+      });
+      const j = await r.json();
+      el("prompt-msg").textContent = j.ok
+        ? ("已保存（" + ((j.changed || []).join("、") || "无变化") + "）—— 下一句话就用新的")
+        : ("保存失败：" + (j.error || "未知错误"));
+    } catch (e) {
+      el("prompt-msg").textContent = "保存失败：" + e;
+    } finally {
+      b.disabled = false;
+      b.textContent = "保存提示词";
+    }
+  });
+
+  el("btn-prompt-reset").addEventListener("click", async () => {
+    if (!confirm("恢复成默认提示词？你现在写的内容会被覆盖。")) return;
+    try {
+      const j = await (await fetch("/api/prompt/reset", { method: "POST" })).json();
+      if (j.ok) {
+        await loadPrompt("已恢复默认（文件已写回默认内容，下一句话生效）");
+      } else {
+        el("prompt-msg").textContent = "失败：" + (j.error || "");
+      }
+    } catch (e) {
+      el("prompt-msg").textContent = "失败：" + e;
+    }
+  });
+
+  loadPrompt();
+})();
+</script>
+</body>
+</html>

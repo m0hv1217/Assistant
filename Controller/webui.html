@@ -1,0 +1,2974 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<title>家庭助手 · 统一监控</title>
+<style>
+  /* ===== 设计令牌（2026-10-22 统一视觉）===== */
+  :root{
+    --ease: cubic-bezier(.22,.61,.36,1);
+    --ease-out: cubic-bezier(.16,1,.3,1);
+    --dur: .28s;
+    --r-lg: 16px; --r-md: 12px; --r-sm: 8px;
+    --accent: #6366f1;
+    --accent-soft: rgba(99,102,241,.12);
+    --ok: #10b981; --warn: #f59e0b; --bad: #ef4444; --violet: #a855f7;
+    --blur: 18px;
+  }
+
+  /* ---- 亮色（默认）---- */
+  html[data-theme="light"]{
+    --bg-a: #eef2ff; --bg-b: #f8fafc; --bg-c: #e0f2fe;
+    --panel: rgba(255,255,255,.62);
+    --panel-solid: rgba(255,255,255,.86);
+    --hair: rgba(15,23,42,.10);
+    --hair-soft: rgba(15,23,42,.06);
+    --text: #0f172a; --text-2: #475569; --text-3: #94a3b8;
+    --shadow: 0 18px 40px -22px rgba(15,23,42,.45);
+    --shadow-sm: 0 6px 18px -12px rgba(15,23,42,.4);
+    --code-bg: rgba(15,23,42,.04);
+  }
+  /* ---- 暗色 ---- */
+  html[data-theme="dark"]{
+    --bg-a: #070b16; --bg-b: #0d1424; --bg-c: #0a1a2a;
+    --panel: rgba(20,28,46,.58);
+    --panel-solid: rgba(20,28,46,.85);
+    --hair: rgba(148,163,184,.20);
+    --hair-soft: rgba(148,163,184,.12);
+    --text: #e8eefc; --text-2: #a9b8d0; --text-3: #6b7d99;
+    --shadow: 0 22px 50px -26px rgba(0,0,0,.85);
+    --shadow-sm: 0 8px 22px -14px rgba(0,0,0,.8);
+    --code-bg: rgba(148,163,184,.10);
+    --accent: #818cf8;
+    --accent-soft: rgba(129,140,248,.16);
+  }
+
+  @media (prefers-reduced-motion: reduce){
+    *{ animation-duration: .001ms !important; animation-iteration-count: 1 !important;
+       transition-duration: .001ms !important; }
+  }
+
+  /* ---- 背景：柔光渐变 + 两个模糊色团（毛玻璃才有东西可"透"）---- */
+  html, body{ height: 100%; }
+  body{
+    position: relative;
+    background: linear-gradient(160deg, var(--bg-a), var(--bg-b) 45%, var(--bg-c));
+    color: var(--text);
+    font-family: -apple-system, "Segoe UI", "Microsoft YaHei", sans-serif;
+    -webkit-font-smoothing: antialiased;
+    transition: background var(--dur) var(--ease), color var(--dur) var(--ease);
+  }
+  body::before, body::after{
+    content:""; position: fixed; border-radius: 50%;
+    filter: blur(80px); opacity: .55; pointer-events: none; z-index: 0;
+    animation: drift 26s var(--ease) infinite alternate;
+  }
+  body::before{
+    width: 46vw; height: 46vw; left: -8vw; top: -12vw;
+    background: radial-gradient(circle, rgba(99,102,241,.55), transparent 68%);
+  }
+  body::after{
+    width: 42vw; height: 42vw; right: -10vw; bottom: -14vw;
+    background: radial-gradient(circle, rgba(56,189,248,.45), transparent 68%);
+    animation-delay: -8s;
+  }
+  @keyframes drift{
+    from{ transform: translate3d(0,0,0) scale(1); }
+    to{ transform: translate3d(3vw,4vh,0) scale(1.12); }
+  }
+
+  /* ---- 毛玻璃基元 ---- */
+  .glass{
+    background: var(--panel);
+    -webkit-backdrop-filter: blur(var(--blur)) saturate(150%);
+    backdrop-filter: blur(var(--blur)) saturate(150%);
+    border: 1px solid var(--hair);
+    box-shadow: var(--shadow);
+  }
+  /* 顶部细高光：让玻璃有厚度感 */
+  .glass::after{
+    content:""; position: absolute; inset: 0; border-radius: inherit;
+    pointer-events: none;
+    background: linear-gradient(180deg, rgba(255,255,255,.28), transparent 32%);
+    opacity: .5;
+  }
+  html[data-theme="dark"] .glass::after{
+    background: linear-gradient(180deg, rgba(255,255,255,.10), transparent 36%);
+  }
+
+  /* ---- 主题切换按钮 ---- */
+  .theme-btn{
+    margin-left: auto; display: inline-flex; align-items: center; gap: 6px;
+    padding: 6px 12px; font-size: 12px; font-family: inherit; cursor: pointer;
+    color: var(--text-2); background: var(--panel-solid);
+    border: 1px solid var(--hair); border-radius: 999px;
+    -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px);
+    transition: transform var(--dur) var(--ease), box-shadow var(--dur) var(--ease),
+                color var(--dur) var(--ease);
+  }
+  .theme-btn:hover{ transform: translateY(-1px); box-shadow: var(--shadow-sm); color: var(--text); }
+  .theme-btn:active{ transform: translateY(0) scale(.98); }
+  .theme-btn .ic{ font-size: 13px; line-height: 1; }
+
+  /* ---- 滚动条 ---- */
+  ::-webkit-scrollbar{ width: 8px; height: 8px; }
+  ::-webkit-scrollbar-track{ background: transparent; }
+  ::-webkit-scrollbar-thumb{
+    background: var(--hair); border-radius: 999px; border: 2px solid transparent;
+    background-clip: content-box;
+  }
+  ::-webkit-scrollbar-thumb:hover{ background: var(--text-3); background-clip: content-box; }
+
+  /* ---- 通用控件质感 ---- */
+  button, select, input{ font-family: inherit; }
+  button{ transition: transform var(--dur) var(--ease), background var(--dur) var(--ease),
+                    box-shadow var(--dur) var(--ease), color var(--dur) var(--ease); }
+  button:hover{ transform: translateY(-1px); }
+  button:active{ transform: translateY(0) scale(.985); }
+
+  *{ box-sizing: border-box; margin: 0; padding: 0; }
+  body{
+    min-height: 100vh; display: flex; flex-direction: column;
+    overflow-x: hidden; overflow-y: auto;
+    font-size: 13px;
+  }
+  /* 让内容压在模糊背景之上 */
+  .topbar, .main{ position: relative; z-index: 1; }
+
+  /* ---------- 顶栏 ---------- */
+  .topbar{
+    position: sticky; top: 0; z-index: 60;
+    margin: 10px 12px 0; padding: 10px 18px; border-radius: var(--r-lg);
+    display: flex; align-items: center; gap: 18px; flex-wrap: wrap;
+    background: var(--panel);
+    -webkit-backdrop-filter: blur(var(--blur)) saturate(150%);
+    backdrop-filter: blur(var(--blur)) saturate(150%);
+    border: 1px solid var(--hair);
+    box-shadow: var(--shadow-sm);
+    animation: slideDown .5s var(--ease-out) both;
+  }
+  @keyframes slideDown{ from{ opacity: 0; transform: translateY(-10px); } to{ opacity: 1; transform: none; } }
+
+  .topbar h1{
+    font-size: 14px; font-weight: 650; letter-spacing: .2px; margin-right: 6px;
+    color: var(--text);
+  }
+  .status-item{ display: flex; align-items: center; gap: 6px; color: var(--text-3); font-size: 12px; }
+  .dot{
+    width: 7px; height: 7px; border-radius: 50%; background: var(--hair);
+    transition: background var(--dur) var(--ease), box-shadow var(--dur) var(--ease);
+  }
+  .dot.live{ background: var(--ok); box-shadow: 0 0 0 3px rgba(16,185,129,.18); animation: pulse 2.4s var(--ease) infinite; }
+  @keyframes pulse{
+    0%,100%{ box-shadow: 0 0 0 3px rgba(16,185,129,.18); }
+    50%{ box-shadow: 0 0 0 6px rgba(16,185,129,.05); }
+  }
+  .stat-num{ color: var(--accent); font-weight: 650; margin-left: 3px; font-variant-numeric: tabular-nums; }
+
+  /* ---------- 主网格 ---------- */
+  .main{
+    flex: none; display: grid;
+    grid-template-columns: 1.15fr 1fr;
+    grid-template-rows: minmax(300px, 38vh) minmax(240px, auto) minmax(200px, auto);
+    gap: 10px; padding: 10px; overflow: visible;
+    align-items: stretch;
+  }
+  .panel{
+    position: relative; overflow: hidden;
+    border-radius: var(--r-lg); padding: 11px 12px;
+    display: flex; flex-direction: column;
+    background: var(--panel);
+    -webkit-backdrop-filter: blur(var(--blur)) saturate(150%);
+    backdrop-filter: blur(var(--blur)) saturate(150%);
+    border: 1px solid var(--hair);
+    box-shadow: var(--shadow);
+    animation: rise .55s var(--ease-out) both;
+  }
+  .panel:nth-child(1){ animation-delay: .02s; }
+  .panel:nth-child(2){ animation-delay: .06s; }
+  .panel:nth-child(3){ animation-delay: .10s; }
+  .panel:nth-child(4){ animation-delay: .14s; }
+  @keyframes rise{
+    from{ opacity: 0; transform: translateY(14px) scale(.994); }
+    to{ opacity: 1; transform: none; }
+  }
+
+  .panel-header{
+    display: flex; justify-content: space-between; align-items: center;
+    padding-bottom: 7px; margin-bottom: 8px; flex-shrink: 0;
+    border-bottom: 1px solid var(--hair-soft);
+    font-size: 12.5px; font-weight: 650; letter-spacing: .3px; color: var(--text-2);
+    text-transform: none;
+  }
+  .panel-header .right-side{ display: flex; align-items: center; gap: 8px; }
+
+  .badge{
+    font-size: 11px; font-weight: 550; padding: 2px 9px; border-radius: 999px;
+    background: var(--accent-soft); color: var(--accent);
+    border: 1px solid transparent;
+    transition: background var(--dur) var(--ease), color var(--dur) var(--ease);
+  }
+  .badge.gray{ background: var(--code-bg); color: var(--text-3); }
+  .badge.green{ background: rgba(16,185,129,.14); color: var(--ok); }
+  .badge.red{ background: rgba(239,68,68,.14); color: var(--bad); }
+  .badge.yellow{ background: rgba(245,158,11,.16); color: var(--warn); }
+
+  /* ---------- CV 面板 ---------- */
+  .cv-content{ display: grid; grid-template-columns: 1fr 210px; gap: 9px; flex: 1; overflow: hidden; }
+  /* 麦克风下拉别被截断（设备名很长） */
+  #asr-device{ min-width: 250px; }
+  .cv-img-box{
+    position: relative;
+    display: flex; flex-direction: column; min-height: 0; overflow: hidden;
+    border-radius: var(--r-md); border: 1px solid var(--hair-soft);
+    background: var(--code-bg);
+  }
+  .cv-img-header{
+    display: flex; justify-content: space-between; align-items: center;
+    padding: 6px 10px; flex-shrink: 0;
+    font-size: 11px; font-weight: 600; color: var(--text-3);
+    background: var(--panel-solid); border-bottom: 1px solid var(--hair-soft);
+  }
+  #img-raw{
+    width: 100%; flex: 1; min-height: 0; object-fit: contain;
+    background: #05070c;
+    transition: opacity var(--dur) var(--ease);
+  }
+
+  .cv-side{ display: flex; flex-direction: column; gap: 8px; overflow-y: auto; min-height: 0; }
+  .section-label{
+    font-size: 10px; font-weight: 700; letter-spacing: 1.2px;
+    color: var(--text-3); text-transform: uppercase; margin-top: 6px;
+  }
+  .face-item{
+    font-size: 12px; padding: 7px 9px; border-radius: var(--r-sm);
+    background: rgba(16,185,129,.10); border-left: 2px solid var(--ok);
+    transition: transform var(--dur) var(--ease), background var(--dur) var(--ease);
+  }
+  .face-item:hover{ transform: translateX(2px); }
+  .face-item.unknown{ background: rgba(245,158,11,.12); border-left-color: var(--warn); }
+  .face-item .name{ font-weight: 620; color: var(--text); }
+  .face-item .meta{ color: var(--text-3); font-size: 10px; margin-top: 2px; }
+
+  .affect-item{
+    font-size: 11px; padding: 7px 9px; border-radius: var(--r-sm);
+    background: rgba(168,85,247,.10); border-left: 2px solid var(--violet);
+  }
+  .affect-item .value{ font-family: ui-monospace, Consolas, monospace; color: var(--text-2); }
+  .placeholder{
+    color: var(--text-3); font-size: 11px; text-align: center;
+    padding: 10px; font-style: italic;
+  }
+
+  /* 按钮族 */
+  .dl-btn, .yolo-btn, .ctrl-btn{
+    font-family: inherit; cursor: pointer; border-radius: 999px;
+    border: 1px solid var(--hair); background: var(--panel-solid); color: var(--text-2);
+    transition: transform var(--dur) var(--ease), background var(--dur) var(--ease),
+                color var(--dur) var(--ease), box-shadow var(--dur) var(--ease),
+                border-color var(--dur) var(--ease);
+  }
+  .dl-btn{ font-size: 10px; padding: 2px 9px; color: var(--accent); font-weight: 550; }
+  .dl-btn:hover{ background: var(--accent-soft); border-color: transparent; box-shadow: var(--shadow-sm); }
+  .dl-btn:disabled{ opacity: .4; cursor: not-allowed; }
+
+  .yolo-btn{ font-size: 11px; padding: 4px 12px; font-weight: 600; }
+  .yolo-btn:hover{ border-color: var(--ok); color: var(--ok); }
+  .yolo-btn.active{ background: var(--ok); border-color: transparent; color: #04140d; }
+  .yolo-btn.active:hover{ filter: brightness(1.06); }
+  .yolo-btn:disabled{ opacity: .5; cursor: not-allowed; }
+  .yolo-btn.warn{ color: var(--warn); border-color: rgba(245,158,11,.5); }
+  .yolo-btn.warn:hover{ background: rgba(245,158,11,.12); }
+
+  .ctrl-btn{ font-size: 12px; padding: 6px 16px; font-weight: 550; }
+  .ctrl-btn:hover{ color: var(--text); box-shadow: var(--shadow-sm); }
+  .ctrl-btn.primary{ background: var(--accent); border-color: transparent; color: #fff; }
+  .ctrl-btn.primary:hover{ filter: brightness(1.08); }
+  .ctrl-btn:disabled{ opacity: .5; cursor: not-allowed; transform: none; }
+
+  /* ---------- ASR 面板 ---------- */
+  .asr-controls{
+    display: flex; gap: 8px; align-items: center; flex-wrap: wrap; flex-shrink: 0;
+    padding: 4px 0 12px; margin-bottom: 10px; border-bottom: 1px solid var(--hair-soft);
+  }
+  .asr-controls select{
+    flex: 1; min-width: 110px; cursor: pointer;
+    padding: 6px 10px; font-size: 12px; border-radius: var(--r-sm);
+    color: var(--text); background: var(--panel-solid);
+    border: 1px solid var(--hair);
+    transition: border-color var(--dur) var(--ease), box-shadow var(--dur) var(--ease);
+  }
+  .asr-controls select:focus{ outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+
+  .session-status{
+    display: flex; align-items: center; gap: 5px;
+    font-size: 11px; color: var(--text-3);
+  }
+  .session-status::before{
+    content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--hair);
+    transition: background var(--dur) var(--ease);
+  }
+  .session-status.running{ color: var(--ok); }
+  .session-status.running::before{ background: var(--ok); animation: pulse 2.4s var(--ease) infinite; }
+
+  .asr-content{ display: flex; flex-direction: column; gap: 10px; flex: 1; overflow: hidden; }
+
+  .draft-area{
+    flex-shrink: 0; min-height: 58px; padding: 9px 11px;
+    display: flex; flex-direction: column; gap: 4px;
+    border-radius: var(--r-md);
+    border: 1px dashed var(--hair);
+    background: var(--code-bg);
+    transition: border-color var(--dur) var(--ease), background var(--dur) var(--ease);
+  }
+  .draft-area .draft-empty{
+    font-size: 11px; font-style: italic; color: var(--text-3);
+    text-align: center; padding: 9px 0;
+  }
+  .draft-row{ display: flex; align-items: flex-start; gap: 6px; font-size: 13px; line-height: 1.55; }
+  .draft-row.hidden{ display: none; }
+  .draft-tag{
+    flex-shrink: 0; margin-top: 3px; padding: 1px 6px; border-radius: 4px;
+    font-size: 10px; font-weight: 700; font-family: ui-monospace, Consolas, monospace;
+    background: var(--code-bg); color: var(--text-3);
+  }
+  .draft-row[data-source="sensevoice"] .draft-tag{ background: rgba(16,185,129,.16); color: var(--ok); }
+  .draft-row[data-source="x-asr"] .draft-tag{ background: var(--accent-soft); color: var(--accent); }
+  .draft-row[data-source="nemotron"] .draft-tag{ background: rgba(245,158,11,.18); color: var(--warn); }
+  .draft-row[data-source="unknown"] .draft-tag{ background: rgba(239,68,68,.16); color: var(--bad); }
+  .draft-text{ flex: 1; color: var(--text-3); font-style: italic; word-break: break-word; }
+
+  .transcript-list{ flex: 1; min-height: 80px; overflow-y: auto; display: flex; flex-direction: column; gap: 7px; }
+  .transcript-item{
+    font-size: 13px; padding: 9px 12px; border-radius: var(--r-sm);
+    background: var(--code-bg); border-left: 2px solid var(--accent);
+    animation: slideIn .4s var(--ease-out) both;
+    transition: background var(--dur) var(--ease), transform var(--dur) var(--ease);
+  }
+  .transcript-item:hover{ background: var(--panel-solid); transform: translateX(2px); }
+  @keyframes slideIn{ from{ opacity: 0; transform: translateY(8px); } to{ opacity: 1; transform: none; } }
+  .transcript-item .ts{ font-size: 10px; font-family: ui-monospace, Consolas, monospace; color: var(--text-3); margin-right: 6px; }
+  .transcript-item .src{
+    font-size: 10px; padding: 1px 6px; border-radius: 4px; margin-right: 6px;
+    background: var(--accent-soft); color: var(--accent);
+  }
+  .transcript-item .src.src-sensevoice{ background: rgba(16,185,129,.16); color: var(--ok); }
+  .transcript-item .src.src-nemotron{ background: rgba(245,158,11,.18); color: var(--warn); }
+  .transcript-item .src.src-unknown{ background: rgba(239,68,68,.16); color: var(--bad); }
+  .transcript-item .speaker{
+    font-size: 10px; font-weight: 650; padding: 1px 6px; border-radius: 4px;
+    margin-right: 6px; background: rgba(16,185,129,.16); color: var(--ok);
+  }
+  .transcript-item .speaker.unsure{ background: rgba(245,158,11,.18); color: var(--warn); }
+
+  .affect-strip{
+    flex-shrink: 0; display: flex; gap: 12px; align-items: stretch;
+    padding: 11px 13px; border-radius: var(--r-md);
+    background: rgba(168,85,247,.08);
+    border: 1px solid rgba(168,85,247,.18);
+  }
+  .affect-strip .emo{
+    min-width: 92px; display: flex; align-items: center;
+    font-size: 15px; font-weight: 700; color: var(--violet);
+  }
+  .affect-strip .dims{
+    flex: 1; display: flex; flex-direction: column; justify-content: center; gap: 5px;
+    font-size: 11px; color: var(--text-3);
+  }
+  .dim-bar{
+    position: relative; height: 5px; border-radius: 999px; overflow: hidden;
+    background: var(--hair-soft);
+  }
+  .dim-bar .fill{
+    height: 100%; border-radius: 999px;
+    background: linear-gradient(90deg, var(--violet), #c084fc);
+    transition: width .6s var(--ease-out);
+  }
+
+  /* ---------- 底部：Prompt + 响应 ---------- */
+  .bottom-panel{
+    grid-column: 1 / -1; padding: 0;
+    display: grid; grid-template-columns: 1fr 1fr; gap: 0;
+  }
+  .bottom-panel .sub-panel{
+    display: flex; flex-direction: column; padding: 12px;
+    overflow: hidden; min-height: 0;
+  }
+  .bottom-panel .sub-panel:first-child{ border-right: 1px solid var(--hair-soft); }
+  .bottom-panel .panel-header{ margin-bottom: 10px; }
+
+  .prompt-content{
+    flex: 1; min-height: 0; overflow-y: auto; padding: 11px 13px;
+    border-radius: var(--r-sm); background: var(--code-bg);
+    font-family: ui-monospace, "SF Mono", Consolas, monospace;
+    font-size: 11px; line-height: 1.6; color: var(--text-2);
+    white-space: pre-wrap; word-break: break-word;
+  }
+  .prompt-content .role-system{ color: var(--violet); font-weight: 650; }
+  .prompt-content .role-user{ color: var(--ok); font-weight: 650; }
+
+  .llm-response{
+    flex: 1; min-height: 0; overflow-y: auto; padding: 13px 15px;
+    border-radius: var(--r-sm); font-size: 13px; line-height: 1.7;
+    color: var(--text); white-space: pre-wrap; word-break: break-word;
+    background: rgba(16,185,129,.08); border-left: 2px solid var(--ok);
+  }
+  .llm-response.error{
+    background: rgba(239,68,68,.10); border-left-color: var(--bad);
+    color: var(--bad); font-style: italic;
+  }
+  .llm-response.empty{
+    background: var(--code-bg); border-left-color: var(--hair);
+    color: var(--text-3); font-style: italic; font-size: 12px;
+  }
+  .llm-cot{
+    flex-shrink: 0; margin: 0 0 8px; border-radius: 999px;
+    background: rgba(168,85,247,.10); border: 1px solid rgba(168,85,247,.28);
+    padding: 6px 12px; font-size: 12px;
+    transition: background var(--dur) var(--ease);
+  }
+  .llm-cot[open]{ border-radius: var(--r-sm); }
+  .llm-cot:hover{ background: rgba(168,85,247,.16); }
+  .llm-cot > summary{
+    cursor: pointer; color: var(--violet); font-weight: 650;
+    list-style: none; user-select: none; display: flex; align-items: center; gap: 6px;
+  }
+  .llm-cot > summary::-webkit-details-marker{ display: none; }
+  .llm-cot > summary::before{ content: "▸ "; }
+  .llm-cot[open] > summary::before{ content: "▾ "; }
+  .llm-cot > pre{
+    margin: 8px 0 0; max-height: 34vh; overflow-y: auto;
+    font-family: ui-monospace, Consolas, monospace; font-size: 11.5px;
+    line-height: 1.6; color: var(--text-2); white-space: pre-wrap; word-break: break-word;
+  }
+  .llm-meta{
+    flex-shrink: 0; display: flex; justify-content: space-between;
+    margin-top: 9px; padding-top: 9px;
+    font-size: 11px; color: var(--text-3);
+    border-top: 1px solid var(--hair-soft);
+    font-variant-numeric: tabular-nums;
+  }
+
+
+  /* ---------- 对话区（打字问） ---------- */
+  #chat-log{
+    max-height: 240px; overflow-y: auto; padding: 6px 2px 2px;
+    font-size: 13px; line-height: 1.7; color: var(--text);
+  }
+  .chat-input-row{
+    display: flex; gap: 8px; margin-top: 10px; padding-top: 10px;
+    border-top: 1px solid var(--hair-soft);
+  }
+  #chat-input{
+    flex: 1; padding: 10px 14px; font-size: 13.5px; color: var(--text);
+    background: var(--panel-solid); border: 1px solid var(--hair);
+    border-radius: 999px; outline: none;
+    transition: border-color var(--dur) var(--ease), box-shadow var(--dur) var(--ease);
+  }
+  #chat-input::placeholder{ color: var(--text-3); }
+  #chat-input:focus{ border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+  #chat-send{
+    padding: 10px 22px; font-size: 13.5px; font-weight: 600; cursor: pointer;
+    color: #fff; background: var(--accent); border: 1px solid transparent;
+    border-radius: 999px; box-shadow: var(--shadow-sm);
+  }
+  #chat-send:hover{ filter: brightness(1.08); }
+  #chat-send:disabled{ opacity: .55; cursor: not-allowed; transform: none; }
+  .who{ font-weight: 650; }
+  .who-user{ color: var(--accent); }
+  .who-bot{ color: var(--ok); }
+
+  /* ---------- Toast ---------- */
+  #__toast{
+    position: fixed; right: 26px; bottom: 26px; z-index: 1000; max-width: 420px;
+    padding: 11px 17px; border-radius: var(--r-md); font-size: 13px;
+    color: var(--text); background: var(--panel-solid);
+    -webkit-backdrop-filter: blur(16px); backdrop-filter: blur(16px);
+    border: 1px solid var(--hair); box-shadow: var(--shadow);
+    opacity: 0; transform: translateY(10px) scale(.98);
+    pointer-events: none;
+    transition: opacity .3s var(--ease-out), transform .3s var(--ease-out);
+  }
+  #__toast.show{ opacity: 1; transform: none; }
+  /* ---------- 陌生人提醒条（顶部，默认隐藏） ---------- */
+  #notice-bar{
+    display: none;
+    position: fixed; top: 14px; left: 50%; transform: translateX(-50%);
+    z-index: 1100; max-width: min(720px, calc(100vw - 36px));
+    align-items: center; gap: 12px;
+    padding: 11px 14px 11px 18px; border-radius: var(--r-md);
+    color: var(--text); background: var(--panel-solid);
+    -webkit-backdrop-filter: blur(16px); backdrop-filter: blur(16px);
+    border: 1px solid var(--hair); box-shadow: var(--shadow);
+    font-size: 14px; line-height: 1.5;
+  }
+  #notice-bar.show{ display: flex; }
+  #notice-text{ flex: 1; min-width: 0; word-break: break-word; }
+  #notice-close{
+    flex: none; border: 0; background: transparent; color: var(--text-2);
+    font-size: 20px; line-height: 1; cursor: pointer; padding: 2px 6px; border-radius: 6px;
+  }
+  #notice-close:hover{ background: var(--accent-soft); color: var(--text); }
+  /* ---------- 手机接入（USB） ---------- */
+  .attach-body{ display:flex; gap:12px; align-items:stretch; flex-wrap:wrap; }
+  .attach-col{ flex:1 1 360px; min-width:260px; display:flex; flex-direction:column; gap:6px; }
+  .attach-list{ display:flex; flex-direction:column; gap:6px; max-height:170px; overflow-y:auto; }
+  .attach-device{
+    display:flex; align-items:center; gap:8px; flex-wrap:wrap;
+    padding:7px 9px; border-radius:var(--r-sm);
+    border:1px solid var(--hair-soft); background:var(--code-bg);
+    font-size:12px;
+  }
+  .attach-device .dev-model{ font-weight:620; color:var(--text); }
+  .attach-device .dev-serial{ font-family:ui-monospace,Consolas,monospace; color:var(--text-2); font-size:11px; }
+  .attach-device .dev-state{ font-size:11px; color:var(--text-3); margin-right:auto; }
+  .attach-device .dev-state.ok{ color:var(--ok); }
+  .attach-device .dev-state.bad{ color:var(--bad); }
+  .attach-device .dev-state.warn{ color:var(--warn); }
+  .attach-status-row{ display:flex; flex-wrap:wrap; gap:6px 14px; font-size:12px; color:var(--text-2); }
+  .attach-status-row .ok{ color:var(--ok); font-weight:600; }
+  .attach-status-row .bad{ color:var(--bad); font-weight:600; }
+  .attach-error{ font-size:12px; color:var(--bad); line-height:1.6; word-break:break-word; }
+  .attach-img-box{
+    position:relative; min-height:150px; height:170px; border-radius:var(--r-md);
+    border:1px solid var(--hair-soft); background:#05070c; overflow:hidden;
+    display:flex; align-items:center; justify-content:center;
+  }
+  .attach-img-box img{ width:100%; height:100%; object-fit:contain; display:none; }
+  .attach-img-box .placeholder{
+    position:absolute; inset:0; display:flex; align-items:center;
+    justify-content:center; padding:10px;
+  }
+  /* ---------- 无线接入（同一 Wi-Fi · 蜂群） ---------- */
+  .wireless-body{ display:flex; gap:12px; align-items:stretch; flex-wrap:wrap; }
+  .wireless-col{ flex:1 1 360px; min-width:260px; display:flex; flex-direction:column; gap:6px; }
+  .wireless-hint{ margin-top:8px; font-size:11px; color:var(--text-3); line-height:1.55; word-break:break-word; }
+  .wireless-peer-addr{ font-family:ui-monospace,Consolas,monospace; color:var(--text-2); font-size:11px; word-break:break-all; }
+  /* ---------- 电脑输出（虚拟摄像头） ---------- */
+  .vout-body{ display:flex; flex-direction:column; gap:8px; }
+  .vout-row{
+    display:flex; align-items:center; justify-content:space-between; gap:12px;
+    padding:8px 10px; border-radius:var(--r-sm);
+    border:1px solid var(--hair-soft); background:var(--code-bg);
+  }
+  .vout-main{ min-width:0; display:flex; flex-direction:column; gap:3px; }
+  .vout-title{ font-size:13px; font-weight:650; color:var(--text); }
+  .vout-status{ font-size:12px; color:var(--text-2); line-height:1.5; }
+  .vout-status.ok{ color:var(--ok); font-weight:600; }
+  .vout-status.bad{ color:var(--bad); font-weight:600; }
+  .vout-status.warn{ color:var(--warn); font-weight:600; }
+  .vout-hint{ font-size:11px; color:var(--text-3); line-height:1.55; word-break:break-word; }
+  .vout-btn{ flex:none; min-width:82px; }
+  .speaker-dot{ display:inline-block; width:8px; height:8px; border-radius:50%; background:var(--text-3); margin-right:6px; vertical-align:middle; }
+  .speaker-dot.ok{ background:var(--ok); box-shadow:0 0 0 3px rgba(16,185,129,.15); }
+  .speaker-dot.warn{ background:var(--warn); box-shadow:0 0 0 3px rgba(245,158,11,.15); }
+  .speaker-dot.bad{ background:var(--bad); box-shadow:0 0 0 3px rgba(239,68,68,.15); }
+  .vout-tip-row{ display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
+  .vout-tip{
+    flex:1 1 320px; min-width:0; font-size:12px; color:var(--text-2);
+    line-height:1.7; padding:7px 9px; border-radius:var(--r-sm);
+    border:1px dashed var(--hair); cursor:pointer; user-select:all;
+  }
+  .vout-tip code{
+    font-family:ui-monospace,Consolas,monospace; font-size:11.5px;
+    padding:1px 5px; border-radius:5px; background:var(--panel-solid);
+    color:var(--text);
+  }
+</style>
+</head>
+<body>
+
+<div id="notice-bar" role="status" aria-live="polite">
+  <span id="notice-text"></span>
+  <button id="notice-close" type="button" title="关闭" aria-label="关闭">×</button>
+</div>
+
+<div class="topbar">
+  <h1>家庭助手 · 统一监控</h1>
+  <div class="status-item">
+    <span id="dot" class="dot"></span>
+    <span id="conn-text">连接中...</span>
+  </div>
+  <div class="status-item">事件 <span class="stat-num" id="stat-events">0</span></div>
+  <div class="status-item">CV 帧 <span class="stat-num" id="stat-cv">0</span></div>
+  <div class="status-item">ASR <span class="stat-num" id="stat-asr">0</span></div>
+  <div class="status-item">SER <span class="stat-num" id="stat-ser">0</span></div>
+  <div class="status-item">Prompt <span class="stat-num" id="stat-prompt">0</span></div>
+  <div class="status-item">LLM <span class="stat-num" id="stat-llm">0</span></div>
+</div>
+
+<div class="main">
+
+  <!-- ============ CV 面板 ============ -->
+  <div class="panel">
+    <div class="panel-header">
+      <span>CV · 计算机视觉</span>
+      <div class="right-side">
+        <button id="btn-yolo" class="yolo-btn">启动 YOLO</button>
+        <span class="badge" id="cv-badge">等待</span>
+      </div>
+    </div>
+    <div class="cv-content">
+      <div class="cv-img-box">
+        <div class="cv-img-header">
+          <span>摄像头画面</span>
+          <button class="dl-btn" data-kind="faces">下载人脸图</button>
+        </div>
+        <img id="img-raw" src="" alt="摄像头画面">
+        <div id="cv-offline-hint" style="display:none;position:absolute;inset:0;
+             display:none;align-items:center;justify-content:center;text-align:center;
+             padding:20px;font-size:12.5px;line-height:1.7;color:var(--text-3);
+             background:rgba(5,7,12,.72);backdrop-filter:blur(3px);">
+          <div>CV 未启用<br><span style="opacity:.8;">视觉模型拿不到画面 → 已按纯文本回答</span></div>
+        </div>
+      </div>
+      <div class="cv-side">
+        <div class="section-label">识别到的人</div>
+        <div id="face-list"><div class="placeholder">暂无</div></div>
+        <div class="section-label">视觉情绪 (AFFECT)</div>
+        <div id="va-list"><div class="placeholder">暂无</div></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ============ ASR 面板 ============ -->
+  <div class="panel">
+    <div class="panel-header">
+      <span>ASR · 语音识别</span>
+      <span class="badge" id="asr-badge">等待</span>
+    </div>
+
+    <div class="asr-controls">
+      <select id="asr-source">
+        <option value="mic">麦克风</option>
+        <option value="system">系统内录</option>
+        <option value="phone">手机麦克风（USB 接入）</option>
+      </select>
+      <select id="asr-device">
+        <option value="">加载中...</option>
+      </select>
+      <button id="btn-asr-start" class="ctrl-btn primary">启动</button>
+      <button id="btn-asr-stop" class="ctrl-btn">停止</button>
+      <span id="asr-session-status" class="session-status">未启动</span>
+    </div>
+
+    <div class="asr-content">
+      <div class="affect-strip" id="audio-affect">
+        <div class="emo">—</div>
+        <div class="dims">
+          <div>Valence <span id="aa-v">0.00</span></div>
+          <div class="dim-bar"><div class="fill" id="aa-v-bar" style="width:0%"></div></div>
+          <div>Arousal <span id="aa-a">0.00</span></div>
+          <div class="dim-bar"><div class="fill" id="aa-a-bar" style="width:0%"></div></div>
+        </div>
+      </div>
+
+      <div class="section-label">转写历史</div>
+      <div class="transcript-list" id="transcript-list">
+        <div class="placeholder">暂无转写</div>
+      </div>
+
+      <div class="section-label">正在说（草稿）</div>
+      <div class="draft-area" id="draft-area">
+        <div class="draft-empty" id="draft-empty">...</div>
+        <div class="draft-row hidden" data-source="paraformer">
+          <span class="draft-tag">P</span>
+          <span class="draft-text" id="draft-paraformer"></span>
+        </div>
+        <div class="draft-row hidden" data-source="sensevoice">
+          <span class="draft-tag">S</span>
+          <span class="draft-text" id="draft-sensevoice"></span>
+        </div>
+        <div class="draft-row hidden" data-source="x-asr">
+          <span class="draft-tag">X</span>
+          <span class="draft-text" id="draft-x-asr"></span>
+        </div>
+        <div class="draft-row hidden" data-source="nemotron">
+          <span class="draft-tag">N</span>
+          <span class="draft-text" id="draft-nemotron"></span>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ============ 手机接入（USB） ============ -->
+  <div class="panel" id="attach-panel" style="grid-column: 1 / -1;">
+    <div class="panel-header">
+      <span>手机接入（USB）</span>
+      <div class="right-side">
+        <button id="attach-refresh" class="ctrl-btn">刷新设备</button>
+        <span class="badge gray" id="attach-badge">未接入</span>
+      </div>
+    </div>
+    <div class="attach-body">
+      <div class="attach-col">
+        <div class="section-label">USB 设备</div>
+        <div id="attach-device-list" class="attach-list">
+          <div class="placeholder">点「刷新设备」查找已用 USB 连接的手机</div>
+        </div>
+        <div class="attach-status-row">
+          <span id="attach-conn-line">未接入</span>
+          <span id="attach-mic-line" class="bad">麦克风 16 kHz ✗</span>
+          <span id="attach-camera-line" class="bad">摄像头 — ✗</span>
+        </div>
+        <div id="attach-error" class="attach-error" style="display:none;"></div>
+      </div>
+      <div class="attach-col">
+        <div class="section-label">手机画面</div>
+        <div class="attach-img-box">
+          <img id="attach-camera-img" src="" alt="手机画面">
+          <div id="attach-camera-empty" class="placeholder">暂无画面</div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ============ 无线接入（同一 Wi-Fi · 蜂群） ============ -->
+  <div class="panel" id="wireless-panel" style="grid-column: 1 / -1;">
+    <div class="panel-header">
+      <span>无线接入（同一 Wi‑Fi · 蜂群）</span>
+      <div class="right-side">
+        <button id="wireless-refresh" class="ctrl-btn" type="button">刷新列表</button>
+        <span class="badge gray" id="wireless-badge">未接入</span>
+      </div>
+    </div>
+    <div class="wireless-body">
+      <div class="wireless-col">
+        <div class="section-label">信任的手机（蜂群里已配对）</div>
+        <div id="wireless-peer-list" class="attach-list">
+          <div class="placeholder">点「刷新列表」读取蜂群里的信任手机</div>
+        </div>
+        <div class="attach-status-row">
+          <span id="wireless-conn-line">未接入（无线）</span>
+          <span id="wireless-mic-line" class="bad">麦克风 ✗</span>
+          <span id="wireless-camera-line" class="bad">摄像头 — ✗</span>
+        </div>
+        <div id="wireless-error" class="attach-error" style="display:none;"></div>
+      </div>
+      <div class="wireless-col">
+        <div class="section-label">无线画面预览（USB 未接入时）</div>
+        <div class="attach-img-box">
+          <img id="wireless-camera-img" src="" alt="无线画面">
+          <div id="wireless-camera-empty" class="placeholder">暂无画面</div>
+        </div>
+      </div>
+    </div>
+    <div class="wireless-hint">
+      先启动电脑蜂群（启动蜂群.bat），手机打开蜂群网络并连同一 Wi‑Fi；在手机「蜂群网络 → 信任列表 → 授权」里打开「听手机麦克风」「看手机摄像头」；无线摄像头还要在手机设置里打开「USB 外接」开关（不用插线）。USB 与无线同时接入时 USB 优先；无线延迟约 0.5–1.0 秒。虚拟摄像头（电脑输出）暂不接无线。
+    </div>
+  </div>
+
+  <!-- ============ 手机扫码（手机当扫码枪） ============ -->
+  <div class="panel" id="qr-panel" style="grid-column: 1 / -1;">
+    <div class="panel-header">
+      <span>手机扫码（手机当扫码枪）</span>
+      <div class="right-side">
+        <span class="badge gray" id="qr-badge">待扫描</span>
+      </div>
+    </div>
+    <div class="vout-body">
+      <div class="vout-row">
+        <div class="vout-main">
+          <div class="vout-status" id="qr-status">先在上面接入手机（USB 或无线），把二维码对着手机摄像头，再点「扫一下」。</div>
+          <div class="vout-hint">支持二维码，也支持常见条形码（如商品条码）。一次扫一张、不连续扫；多个码只显示第一个。照片只在本机内存里识别，不保存、不上传。手机摄像头能在这页出画面就行（USB 或无线），不用改手机端。</div>
+          <textarea id="qr-result" class="qr-result" rows="3" readonly style="display:none;width:100%;margin-top:8px;"></textarea>
+        </div>
+        <div class="qr-actions" style="display:flex;flex-direction:column;gap:6px;">
+          <button class="ctrl-btn primary" id="qr-scan-btn" type="button">扫一下</button>
+          <button class="ctrl-btn" id="qr-copy-btn" type="button" disabled>复制</button>
+          <button class="ctrl-btn" id="qr-clear-btn" type="button">清空</button>
+        </div>
+      </div>
+      <div id="qr-error" class="attach-error" style="display:none;"></div>
+    </div>
+  </div>
+
+  <!-- ============ 手机提示屏（无线） ============ -->
+  <div class="panel" id="screen-panel" style="grid-column: 1 / -1;">
+    <div class="panel-header">
+      <span>手机提示屏（无线）</span>
+      <div class="right-side">
+        <span class="badge gray" id="sc-badge">待发送</span>
+      </div>
+    </div>
+    <div class="vout-body">
+      <div class="vout-row">
+        <div class="vout-main">
+          <div class="vout-status" id="sc-status">先输入要显示的内容（1–200 个字），再点「发到手机」。</div>
+          <div class="vout-hint">只走无线蜂群（USB 不算）；先在手机 MU 首页点「提示屏」页面并保持亮屏；手机端不发声、不震动、不改亮度；最长 10 分钟；退出页面/切后台后不再受理。</div>
+          <textarea id="sc-input" rows="2" maxlength="200" placeholder="例如：水开了！关火" style="display:block;width:100%;margin-top:8px;resize:vertical;"></textarea>
+        </div>
+        <div class="qr-actions" style="display:flex;flex-direction:column;gap:6px;">
+          <select id="sc-duration" aria-label="显示时长" style="padding:6px 10px;border-radius:var(--r-sm);border:1px solid var(--hair);background:var(--panel-solid);color:var(--text);font-size:12px;">
+            <option value="10">10 秒</option>
+            <option value="30" selected>30 秒</option>
+            <option value="60">1 分钟</option>
+            <option value="300">5 分钟</option>
+          </select>
+          <button class="ctrl-btn primary" id="sc-send-btn" type="button">发到手机</button>
+          <button class="ctrl-btn" id="sc-clear-btn" type="button">清空</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ============ 手机扬声器（电脑声音 → 手机） ============ -->
+  <div class="panel" id="speaker-panel" style="grid-column: 1 / -1;">
+    <div class="panel-header">
+      <span>手机扬声器（电脑声音 → 手机）</span>
+      <div class="right-side">
+        <span class="badge gray" id="speaker-badge">未接入</span>
+      </div>
+    </div>
+    <div class="vout-body">
+      <div class="vout-row">
+        <div class="vout-main">
+          <div class="vout-title"><span class="speaker-dot" id="speaker-dot"></span>电脑声音 → 手机</div>
+          <div class="vout-status" id="speaker-status">未开启（先在上面接入手机）</div>
+          <div class="vout-hint">打开后电脑在放什么，手机就放什么（含助手说话）；手机媒体音量决定多大声；先在上面接入手机；手机麦克风与手机扬声器同开会自激回声。</div>
+        </div>
+        <button class="ctrl-btn vout-btn primary" id="speaker-btn" type="button">开启</button>
+      </div>
+      <div class="vout-hint" id="speaker-sent">已推 0.00 MB</div>
+      <div id="speaker-error" class="attach-error" style="display:none;"></div>
+    </div>
+  </div>
+
+  <!-- ============ 电脑输出（虚拟摄像头） ============ -->
+  <div class="panel" id="vout-panel" style="grid-column: 1 / -1;">
+    <div class="panel-header">
+      <span>电脑输出（虚拟摄像头）</span>
+      <div class="right-side">
+        <span class="badge gray" id="vout-badge">未开启</span>
+      </div>
+    </div>
+    <div class="vout-body">
+      <div class="vout-row" id="vout-cam-row">
+        <div class="vout-main">
+          <div class="vout-title">虚拟摄像头</div>
+          <div class="vout-status" id="vout-cam-status">检测中…</div>
+          <div class="vout-hint" id="vout-cam-hint">需要本机已安装 OBS Studio（含虚拟摄像头插件）；开启后 OBS 会最小化到托盘运行，你自己的 OBS 要先完全退出</div>
+        </div>
+        <button class="ctrl-btn vout-btn primary" id="vout-cam-btn" type="button">开启</button>
+      </div>
+      <div class="vout-tip-row">
+        <div class="vout-tip" id="vout-tip" title="点一下复制设备名">
+          其它软件里：摄像头选 <code>OBS Virtual Camera</code>
+        </div>
+        <button class="ctrl-btn vout-btn" id="vout-copy" type="button">复制设备名</button>
+      </div>
+      <div id="vout-error" class="attach-error" style="display:none;"></div>
+    </div>
+  </div>
+
+  <!-- ============ 底部：Prompt + LLM 响应 ============ -->
+  <div class="panel bottom-panel">
+    <div class="sub-panel">
+      <div class="panel-header">
+        <span>LLM Prompt 预览</span>
+        <span class="badge gray" id="prompt-badge">等待触发</span>
+      </div>
+      <div class="prompt-content" id="prompt-content">用户说完一句话后，这里会显示组装的 prompt…</div>
+    </div>
+    <div class="sub-panel">
+      <div class="panel-header">
+        <span>LLM 响应</span>
+        <span class="badge gray" id="llm-badge">未响应</span>
+        <span class="badge gray" id="llm-caps-badge" title="模型能力（自动检测）">—</span>
+      </div>
+      <details class="llm-cot" id="llm-cot" style="display:none;">
+        <summary><span>🧠 思维链</span><span style="opacity:.75;font-weight:500;">·
+          <span id="llm-cot-len">0</span> 字 · 点开看，不会朗读</span></summary>
+        <pre id="llm-cot-text"></pre>
+      </details>
+      <div class="llm-response empty" id="llm-response">LLM 未调用...</div>
+      <div class="llm-meta" id="llm-meta" style="display:none;">
+        <span id="llm-elapsed">—</span>
+        <span id="llm-model" style="font-family: monospace;"></span>
+      </div>
+    </div>
+  </div>
+
+  <div class="panel bottom-panel" id="chat-panel">
+    <div class="sub-panel" style="grid-column: 1 / -1;">
+      <div class="panel-header">
+        <span>对话（可以直接打字问）</span>
+        <span class="badge gray" id="chat-badge">就绪</span>
+        <span class="badge gray" id="chat-ctx" title="模型现在能看到的历史轮数">上下文 0 轮</span>
+        <button id="chat-new" style="padding:3px 10px;font-size:12px;background:transparent;
+                color:inherit;border:1px solid rgba(127,127,127,.45);border-radius:8px;cursor:pointer"
+                title="清空上下文，从这一句重新开始">新对话</button>
+      </div>
+      <div id="chat-log" style="flex:1;min-height:140px;max-height:34vh;overflow-y:auto;
+           padding:8px 12px;font-size:13px;line-height:1.7;"></div>
+      <div class="chat-input-row">
+        <input id="chat-input" type="text" placeholder="打字，和助手说话…（Enter 发送）"
+               autocomplete="off">
+        <button id="chat-send" class="primary">发送</button>
+      </div>
+    </div>
+  </div>
+
+</div>
+
+<script>
+(function() {
+  const $ = id => document.getElementById(id);
+
+  // ============================================================
+  // 常量
+  // ============================================================
+  const CV_WEB_BASE = 'http://127.0.0.1:8100';
+
+  // ============================================================
+  // 应用配置
+  // ============================================================
+  let appConfig = { enable_cv: true, enable_asr: true };
+
+  async function loadAppConfig() {
+    try {
+      const r = await fetch('/api/config');
+      appConfig = await r.json();
+    } catch (err) {}
+
+    if (!appConfig.enable_cv) {
+      const faceList = $('face-list');
+      const vaList = $('va-list');
+      if (faceList) faceList.innerHTML = '<div class="placeholder">CV 未启用</div>';
+      if (vaList) vaList.innerHTML = '<div class="placeholder">—</div>';
+      $('cv-badge').textContent = '未启用';
+      $('btn-yolo').disabled = true;
+      document.querySelectorAll('.dl-btn').forEach(b => b.disabled = true);
+    }
+
+    if (!appConfig.enable_asr) {
+      $('asr-badge').textContent = '未启用';
+      $('asr-session-status').textContent = 'ASR 未启用';
+      const ids = ['asr-source', 'asr-device', 'btn-asr-start', 'btn-asr-stop'];
+      for (const id of ids) {
+        const el = $(id);
+        if (el) el.disabled = true;
+      }
+      $('draft-empty').textContent = 'ASR 未启用';
+    }
+  }
+
+  // ============================================================
+  // Toast
+  // ============================================================
+  function showToast(msg) {
+    let t = $('__toast');
+    if (!t) {
+      t = document.createElement('div');
+      t.id = '__toast';
+      document.body.appendChild(t);
+    }
+    t.textContent = msg;
+    t.style.opacity = '1';
+    clearTimeout(t._timer);
+    t._timer = setTimeout(() => { t.style.opacity = '0'; }, 3000);
+  }
+
+  // ============================================================
+  // 状态
+  // ============================================================
+  let stats = { events: 0, cv: 0, asr: 0, ser: 0, prompt: 0 };
+  let llmResponseCount = 0;
+  const MAX_TRANSCRIPTS = 100;
+
+  const draftState = {
+    paraformer: { text: "" },
+    sensevoice: { text: "" },
+    "x-asr": { text: "" },
+    nemotron: { text: "" },
+  };
+
+  const recentFinals = [];
+  const FINAL_REPLACE_WINDOW = 3000;
+  const FINAL_APPEND_WINDOW = 500;
+  const MAX_RECENT_FINALS = 10;
+
+  // ============================================================
+  // SSE
+  // ============================================================
+  function connect() {
+    const es = new EventSource('/events');
+    es.onopen = () => {
+      $('dot').classList.add('live');
+      $('conn-text').textContent = '已连接';
+    };
+    es.onmessage = (e) => {
+      try { handleEvent(JSON.parse(e.data)); } catch (err) {}
+    };
+    es.onerror = () => {
+      $('dot').classList.remove('live');
+      $('conn-text').textContent = '重连中...';
+    };
+  }
+
+  function handleEvent(ev) {
+    stats.events++;
+    updateStatsBar();
+    const t = ev._event_type;
+    if (t === 'cv_frame') { stats.cv++; handleCvFrame(ev); }
+    else if (t === 'asr_partial') { handleAsrPartial(ev); }
+    else if (t === 'asr_final') { stats.asr++; handleAsrFinal(ev); }
+    else if (t === 'audio_affect') { stats.ser++; handleAudioAffect(ev); }
+    else if (t === 'llm_prompt') { stats.prompt++; handleLlmPrompt(ev); }
+    else if (t === 'llm_response') { handleLlmResponse(ev); }
+    else if (t === 'llm_delta') { handleLlmDelta(ev); }
+    else if (t === 'user_filler') { handleUserFiller(ev); }
+  }
+
+  // 语气词应答信号（2026-10-22）：只在对话区显示一行灰字，不触发 LLM/播报
+  function handleUserFiller(ev) {
+    const log = $('chat-log');
+    if (!log) return;
+    const row = document.createElement('div');
+    row.style.marginBottom = '6px';
+    row.style.opacity = '0.6';
+    row.style.fontSize = '12px';
+    row.textContent = '（' + (ev.text || '嗯') + '）';
+    log.appendChild(row);
+    log.scrollTop = log.scrollHeight;
+  }
+
+  function updateStatsBar() {
+    $('stat-events').textContent = stats.events;
+    $('stat-cv').textContent = stats.cv;
+    $('stat-asr').textContent = stats.asr;
+    $('stat-ser').textContent = stats.ser;
+    $('stat-prompt').textContent = stats.prompt;
+    $('stat-llm').textContent = llmResponseCount;
+  }
+
+  // ============================================================
+  // CV 帧
+  // ============================================================
+  function handleCvFrame(ev) {
+    const faces = ev.faces || [];
+    const affect = ev.affect;
+    $('cv-badge').textContent = '帧 #' + (ev.frame_id || '?');
+
+    const faceList = $('face-list');
+    if (faceList) {
+      if (faces.length === 0) {
+        faceList.innerHTML = '<div class="placeholder">暂无</div>';
+      } else {
+        faceList.innerHTML = faces.map(f => {
+          const isKnown = f.is_known;
+          const cls = isKnown ? 'face-item' : 'face-item unknown';
+          const name = isKnown ? f.name : '陌生人';
+          const sim = (f.similarity || 0).toFixed(2);
+          return '<div class="' + cls + '">' +
+            '<div class="name">' + escapeHtml(name) + '</div>' +
+            '<div class="meta">sim ' + sim +
+            ' · ' + (f.gender || '?') + ' ' + (f.age || '?') + '岁' +
+            ' · live ' + (f.is_live ? 'OK' : 'NO') + '</div>' +
+            '</div>';
+        }).join('');
+      }
+    }
+
+    const vaList = $('va-list');
+    if (vaList) {
+      if (!affect) {
+        vaList.innerHTML = '<div class="placeholder">暂无</div>';
+      } else {
+        const v = (affect.valence_estimate || 0).toFixed(2);
+        const a = (affect.arousal_estimate || 0).toFixed(2);
+        const smile = (affect.smile_intensity || 0).toFixed(2);
+        const brow = (affect.brow_tension || 0).toFixed(2);
+        vaList.innerHTML =
+          '<div class="affect-item">' +
+          '<div class="value">v ' + v + ' · a ' + a + '</div>' +
+          '<div class="value">smile ' + smile + ' · brow ' + brow + '</div>' +
+          '</div>';
+      }
+    }
+  }
+
+  // ============================================================
+  // CV 图像刷新（主面板：原始摄像头画面）
+  // ============================================================
+  function refreshCvImages() {
+    if (!appConfig.enable_cv) return;
+    const raw = $('img-raw');
+    if (!raw) return;
+    const probe = new Image();
+    probe.onload = () => { raw.src = probe.src; };
+    probe.onerror = () => {};
+    probe.src = '/api/cv/snapshot/raw?_=' + Date.now();
+  }
+
+  // ============================================================
+  // 下载人脸图
+  // ============================================================
+  async function downloadImage(kind) {
+    try {
+      const r = await fetch('/api/cv/snapshot/' + kind + '?_=' + Date.now());
+      if (!r.ok) {
+        showToast('图像未就绪');
+        return;
+      }
+      const blob = await r.blob();
+      const ts = new Date();
+      const pad = n => String(n).padStart(2, '0');
+      const filename = 'cv_' + kind + '_' +
+        ts.getFullYear() + pad(ts.getMonth() + 1) + pad(ts.getDate()) + '_' +
+        pad(ts.getHours()) + pad(ts.getMinutes()) + pad(ts.getSeconds()) + '.jpg';
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = filename;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      showToast('已保存 ' + filename);
+    } catch (err) {
+      showToast('下载失败: ' + (err.message || err));
+    }
+  }
+
+  function bindDownloadButtons() {
+    document.querySelectorAll('.dl-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const kind = btn.getAttribute('data-kind');
+        if (kind) downloadImage(kind);
+      });
+    });
+  }
+
+  // ============================================================
+  // YOLO 控制（四态按钮）
+  // ============================================================
+  const YOLO = {
+    hasPerson: false,
+    hasAnnot: false,
+    windowRef: null,
+    isStarting: false,
+
+    async refreshStatus() {
+      try {
+        const r = await fetch('/api/cv/yolo/status');
+        const d = await r.json();
+        this.hasPerson = !!d.yolo_person;
+        this.hasAnnot = !!d.annotator;
+        this.updateButton();
+      } catch (err) {}
+    },
+
+    updateButton() {
+      const btn = $('btn-yolo');
+      if (!btn || this.isStarting) return;
+
+      btn.classList.remove('active', 'warn');
+      btn.title = '';
+
+      if (this.hasPerson && this.hasAnnot) {
+        btn.textContent = '打开 YOLO 窗口';
+        btn.classList.add('active');
+        btn.title = '人体检测 + 可视化 都在运行';
+      } else if (this.hasAnnot) {
+        btn.textContent = '打开 YOLO 窗口';
+        btn.classList.add('warn');
+        btn.title = '可视化在运行（人体检测失败）';
+      } else if (this.hasPerson) {
+        btn.textContent = '重试启动可视化';
+        btn.classList.add('warn');
+        btn.title = '人体检测在运行，但可视化未就绪，点击重试';
+      } else {
+        btn.textContent = '启动 YOLO';
+      }
+    },
+
+    openWindow() {
+      const url = CV_WEB_BASE + '/yolo-view';
+      const w = window.open(
+        url, 'yolo_view',
+        'width=1300,height=880,scrollbars=yes,resizable=yes'
+      );
+      if (!w) {
+        showToast('弹窗被拦截，请允许本站弹出窗口');
+        return null;
+      }
+      this.windowRef = w;
+      return w;
+    },
+
+    async start() {
+      const w = window.open(
+        'about:blank', 'yolo_view',
+        'width=1300,height=880,scrollbars=yes,resizable=yes'
+      );
+      if (!w) {
+        showToast('弹窗被拦截，请允许本站弹出窗口');
+        return;
+      }
+      w.document.write(
+        '<!DOCTYPE html><html><body style="font-family:sans-serif;'
+        + 'padding:40px;background:#111827;color:#e5e7eb;">'
+        + '<h2>正在启动 YOLO...</h2>'
+        + '<p style="color:#9ca3af">首次加载模型约需 5-15 秒</p>'
+        + '</body></html>'
+      );
+
+      this.isStarting = true;
+      $('btn-yolo').disabled = true;
+      $('btn-yolo').textContent = '启动中...';
+
+      try {
+        const r = await fetch('/api/cv/yolo/start', { method: 'POST' });
+        const d = await r.json();
+        const hasPerson = !!d.yolo_person;
+        const hasAnnot = !!d.annotator;
+
+        if (hasAnnot) {
+          this.hasPerson = hasPerson;
+          this.hasAnnot = true;
+          w.location.href = CV_WEB_BASE + '/yolo-view';
+          this.windowRef = w;
+          if (hasPerson) {
+            showToast('YOLO 已启动（人体 + 可视化）');
+          } else {
+            showToast('可视化已启动，但人体检测失败');
+          }
+        } else if (hasPerson) {
+          w.close();
+          this.hasPerson = true;
+          this.hasAnnot = false;
+          showToast('人体检测已启用，可视化 annotator 失败（详见日志）');
+        } else {
+          w.close();
+          this.hasPerson = false;
+          this.hasAnnot = false;
+          showToast('YOLO 启动失败：' + JSON.stringify(d));
+        }
+      } catch (err) {
+        w.close();
+        showToast('请求失败: ' + (err.message || err));
+      } finally {
+        this.isStarting = false;
+        $('btn-yolo').disabled = false;
+        this.updateButton();
+      }
+    },
+
+    async stop() {
+      try {
+        await fetch('/api/cv/yolo/stop', { method: 'POST' });
+        this.hasPerson = false;
+        this.hasAnnot = false;
+        this.updateButton();
+        showToast('YOLO 已停止');
+      } catch (err) {
+        showToast('停止失败');
+      }
+    },
+  };
+
+  // ============================================================
+  // 草稿工具
+  // ============================================================
+  function updateDraftEmptyHint() {
+    const anyVisible = Object.values(draftState).some(
+      d => d.text.length > 0
+    );
+    const empty = $('draft-empty');
+    if (empty) empty.style.display = anyVisible ? 'none' : 'block';
+  }
+
+  function setDraft(source, text) {
+    if (!(source in draftState)) return;
+    draftState[source].text = text;
+    const row = document.querySelector('.draft-row[data-source="' + source + '"]');
+    const el = $('draft-' + source);
+    if (!row || !el) return;
+    if (text) {
+      row.classList.remove('hidden');
+      el.textContent = text;
+    } else {
+      row.classList.add('hidden');
+      el.textContent = '';
+    }
+    updateDraftEmptyHint();
+  }
+
+  function clearDraft(source) { setDraft(source, ""); }
+
+  function handleAsrPartial(ev) {
+    // ★ 改：fallback paraformer → unknown
+    const source = ev.source || "unknown";
+    const text = (ev.text || "").trim();
+    setDraft(source, text);
+  }
+
+  // ============================================================
+  // ASR final：合并 or 新增
+  // ============================================================
+  function findMergeTarget(speaker, source) {
+    const now = Date.now();
+    for (let i = recentFinals.length - 1; i >= 0; i--) {
+      const r = recentFinals[i];
+      const age = now - r.ts;
+      if (age > FINAL_REPLACE_WINDOW) break;
+      if ((r.speaker || "") !== (speaker || "")) continue;
+      if (r.source !== source) {
+        // 不同源，按优先级决定（x-asr > nemotron > sensevoice > paraformer）
+        const rPrio = sourcePriority(r.source);
+        const curPrio = sourcePriority(source);
+        if (curPrio > rPrio) return { record: r, action: "replace" };
+        return { record: r, action: "skip" };
+      }
+      if (r.source === source && age <= FINAL_APPEND_WINDOW) {
+        return { record: r, action: "append" };
+      }
+    }
+    return null;
+  }
+
+  function sourcePriority(source) {
+    const map = {
+      "x-asr": 3,
+      "nemotron": 2,
+      "sensevoice": 1,
+      "paraformer": 0,
+      "unknown": 0,
+      "": 0,
+    };
+    return map[source] !== undefined ? map[source] : 0;
+  }
+
+  function handleAsrFinal(ev) {
+    const text = (ev.text || "").trim();
+    if (!text) return;
+    // ★ 改：fallback paraformer → unknown
+    const source = ev.source || "unknown";
+    const speaker = (ev.speaker && ev.speaker.speaker) || "";
+    const sim = (ev.speaker && ev.speaker.similarity) || 0;
+    const confident = !!(ev.speaker && ev.speaker.is_confident);
+    const now = Date.now();
+
+    clearDraft(source);
+
+    const target = findMergeTarget(speaker, source);
+    if (target) {
+      if (target.action === "replace") {
+        target.record.text = text;
+        target.record.source = source;
+        target.record.ts = now;
+        renderTranscriptItem(target.record.el, text, {
+          source, speaker, sim, confident, ts: now,
+        });
+        return;
+      }
+      if (target.action === "append") {
+        const prev = target.record.text;
+        const needSpace = /[a-zA-Z0-9]$/.test(prev) && /^[a-zA-Z0-9]/.test(text);
+        const merged = prev + (needSpace ? " " : "") + text;
+        target.record.text = merged;
+        target.record.ts = now;
+        renderTranscriptItem(target.record.el, merged, {
+          source: target.record.source, speaker, sim, confident, ts: now,
+        });
+        return;
+      }
+      if (target.action === "skip") return;
+    }
+
+    appendNewFinal(text, { source, speaker, sim, confident, ts: now });
+  }
+
+  function appendNewFinal(text, meta) {
+    const list = $('transcript-list');
+    if (!list) return;
+    const ph = list.querySelector('.placeholder');
+    if (ph) ph.remove();
+    const el = document.createElement('div');
+    el.className = 'transcript-item';
+    renderTranscriptItem(el, text, meta);
+    list.appendChild(el);
+    recentFinals.push({
+      el, ts: meta.ts, source: meta.source,
+      speaker: meta.speaker || "", text,
+    });
+    while (recentFinals.length > MAX_RECENT_FINALS) recentFinals.shift();
+    while (list.children.length > MAX_TRANSCRIPTS) {
+      list.removeChild(list.firstChild);
+    }
+    list.scrollTop = list.scrollHeight;
+  }
+
+  function renderTranscriptItem(el, text, meta) {
+    const src = meta.source || "";
+    const srcClass = src ? 'src src-' + cssSafe(src) : 'src';
+    const srcTag = src ? '<span class="' + srcClass + '">' + escapeHtml(src) + '</span>' : '';
+    let speakerTag = "";
+    if (meta.speaker) {
+      const cls = meta.confident ? "speaker" : "speaker unsure";
+      const mark = meta.confident ? "" : "?";
+      const simStr = (meta.sim || 0).toFixed(2);
+      speakerTag = '<span class="' + cls + '">' +
+        escapeHtml(meta.speaker) + mark + ' (' + simStr + ')</span>';
+    }
+    const d = new Date(meta.ts || Date.now());
+    const pad = n => String(n).padStart(2, "0");
+    const ts = pad(d.getHours()) + ":" + pad(d.getMinutes()) + ":" + pad(d.getSeconds());
+    el.innerHTML = '<span class="ts">' + ts + '</span>' +
+      srcTag + speakerTag + escapeHtml(text);
+  }
+
+  function cssSafe(s) {
+    return String(s).toLowerCase().replace(/[^a-z0-9-]/g, "-");
+  }
+
+  // ============================================================
+  // Audio Affect
+  // ============================================================
+  let lastAffect = { emo: '', ts: 0 };
+  function handleAudioAffect(ev) {
+    const emo = ev.emotion || '?';
+    const v = ev.valence || 0;
+    const a = ev.arousal || 0;
+    const now = Date.now();
+    if (emo === lastAffect.emo && now - lastAffect.ts < 3000) return;
+    lastAffect = { emo, ts: now };
+    const emoMap = {
+      neutral: '中性', happy: '高兴', sad: '悲伤',
+      angry: '愤怒', surprised: '惊讶', fearful: '恐惧',
+      disgusted: '厌恶',
+    };
+    const emoEl = $('audio-affect').querySelector('.emo');
+    if (emoEl) emoEl.textContent = emoMap[emo] || emo;
+    $('aa-v').textContent = v.toFixed(2);
+    $('aa-a').textContent = a.toFixed(2);
+    $('aa-v-bar').style.width = ((v + 1) / 2 * 100) + '%';
+    $('aa-a-bar').style.width = (a * 100) + '%';
+  }
+
+  // ============================================================
+  // LLM Prompt
+  // ============================================================
+  function handleLlmPrompt(ev) {
+    const messages = ev.messages || [];
+    let html = '';
+    for (const m of messages) {
+      const role = m.role || '?';
+      const cls = 'role-' + role;
+      const content = escapeHtml(m.content || '');
+      html += '<span class="' + cls + '">--- ' + role + ' ---</span>\n' +
+              content + '\n\n';
+    }
+    $('prompt-content').innerHTML = html || '（空）';
+    $('prompt-badge').textContent = '#' + stats.prompt;
+  }
+
+  // ============================================================
+  // LLM 响应
+  // ============================================================
+  function refreshCvOfflineHint() {
+    const hint = $('cv-offline-hint');
+    if (!hint) return;
+    const off = !appConfig.enable_cv;
+    hint.style.display = off ? 'flex' : 'none';
+  }
+
+  // 流式增量：边生成边显示（2026-10-23）
+  function handleLlmDelta(ev) {
+    const box = $('llm-response');
+    if (!box) return;
+    box.classList.remove('empty', 'error');
+    box.textContent = ev.text || '';
+    box.scrollTop = box.scrollHeight;
+
+    const badge = $('llm-badge');
+    if (badge) { badge.textContent = '生成中…'; badge.className = 'badge yellow'; }
+
+    const rlen = ev.reasoning_len || 0;
+    const cot = $('llm-cot');
+    const lenEl = $('llm-cot-len');
+    const cotText = $('llm-cot-text');
+    if (cot && lenEl) {
+      lenEl.textContent = rlen;
+      cot.style.display = rlen > 0 ? '' : 'none';
+    }
+    if (cotText && ev.reasoning) {
+      cotText.textContent = ev.reasoning;
+      cotText.scrollTop = cotText.scrollHeight;
+    }
+    if (badge && !(ev.text || '') && rlen > 0) {
+      badge.textContent = '思考中…';
+    }
+  }
+
+  function handleLlmResponse(ev) {
+    const el = $('llm-response');
+    const badge = $('llm-badge');
+    const meta = $('llm-meta');
+
+    if (!ev.ok) {
+      el.className = 'llm-response error';
+      el.textContent = ev.error || '调用失败';
+      badge.textContent = '失败';
+      badge.classList.remove('green');
+      badge.classList.add('gray');
+      if (ev.elapsed !== undefined) {
+        meta.style.display = 'flex';
+        $('llm-elapsed').textContent = '耗时 ' + ev.elapsed.toFixed(2) + 's';
+      }
+      return;
+    }
+
+    el.className = 'llm-response';
+    el.textContent = ev.text || '（空回应）';
+    // 思维链：有就折叠展示（默认收起），TTS 只会读 el.textContent 的正文
+    const cot = $('llm-cot');
+    const cotText = $('llm-cot-text');
+    const reasoning = (ev.reasoning || '').trim();
+    if (cot && cotText) {
+      if (reasoning) {
+        cot.style.display = 'block';
+        cot.open = false;                    // 默认收起
+        cotText.textContent = reasoning;
+        const lenEl = $('llm-cot-len');
+        if (lenEl) lenEl.textContent = reasoning.length;
+      } else {
+        cot.style.display = 'none';
+        cot.open = false;
+        cotText.textContent = '';
+      }
+    }
+    llmResponseCount++;
+    badge.textContent = '#' + llmResponseCount;
+    badge.classList.add('green');
+    badge.classList.remove('gray');
+
+    if (ev.elapsed !== undefined) {
+      meta.style.display = 'flex';
+      $('llm-elapsed').textContent = '耗时 ' + ev.elapsed.toFixed(2) + 's';
+    }
+
+    $('stat-llm').textContent = llmResponseCount;
+    el.scrollTop = 0;
+  }
+
+  // ============================================================
+  // ASR 设备 + 控制
+  // ============================================================
+  const PREFERRED_BT_KEYWORDS = [
+    "baseus", "bluetooth", "airpods", "耳机", "蓝牙", "buds",
+  ];
+
+  function pickPreferredDevice(list) {
+    if (!list || list.length === 0) return null;
+    // 优先用后端算出的「默认设备」（配置里的麦克风阵列），别再按蓝牙关键字抢
+    for (const d of list) {
+      if (d.is_default) return d.id;
+    }
+    for (const d of list) {
+      if ((d.name || "").toLowerCase().includes("realtek")) return d.id;
+    }
+    for (const d of list) {
+      const n = (d.name || "").toLowerCase();
+      if (PREFERRED_BT_KEYWORDS.some(kw => n.includes(kw))) return d.id;
+    }
+    return list[0].id;
+  }
+
+  const ASR_CTRL = {
+    loadDevices: async () => {
+      if (!appConfig.enable_asr) return;
+      const source = $('asr-source').value;
+      const sel = $('asr-device');
+      if (source === 'phone') {
+        sel.innerHTML = '<option value="">手机麦克风（USB 接入）</option>';
+        return;
+      }
+      sel.innerHTML = '<option value="">加载中...</option>';
+      try {
+        const r = await fetch('/api/asr/devices');
+        const data = await r.json();
+        const list = source === 'mic' ? (data.mics || []) : (data.loopbacks || []);
+        if (list.length === 0) {
+          sel.innerHTML = '<option value="">(无可用设备)</option>';
+          return;
+        }
+        const preferred = pickPreferredDevice(list);
+        sel.innerHTML = list.map(d =>
+          '<option value="' + d.id + '"' + (d.id === preferred ? ' selected' : '') + '>' +
+          escapeHtml(d.name) + (d.is_default ? ' [默认]' : '') + '</option>'
+        ).join('');
+      } catch (err) {
+        sel.innerHTML = '<option value="">加载失败</option>';
+      }
+    },
+    start: async () => {
+      if (!appConfig.enable_asr) return;
+      const source = $('asr-source').value;
+      const deviceId = $('asr-device').value;
+      $('btn-asr-start').disabled = true;
+      $('asr-session-status').textContent = '启动中...';
+      try {
+        const payload = { source, language: 'zh' };
+        if (source !== 'phone' && deviceId !== '') payload.device_id = parseInt(deviceId);
+        const r = await fetch('/api/asr/start', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload),
+        });
+        const data = await r.json();
+        if (data.ok) {
+          $('asr-session-status').textContent = '运行中';
+          $('asr-session-status').classList.add('running');
+        } else {
+          $('asr-session-status').textContent = '启动失败: ' +
+            (data.message || data.error || '未知错误');
+        }
+      } catch (err) {
+        $('asr-session-status').textContent = '请求失败';
+      } finally {
+        $('btn-asr-start').disabled = false;
+      }
+    },
+    stop: async () => {
+      if (!appConfig.enable_asr) return;
+      $('btn-asr-stop').disabled = true;
+      try {
+        await fetch('/api/asr/stop', { method: 'POST' });
+        $('asr-session-status').textContent = '未启动';
+        $('asr-session-status').classList.remove('running');
+      } catch (err) {}
+      finally { $('btn-asr-stop').disabled = false; }
+    },
+    refreshStatus: async () => {
+      if (!appConfig.enable_asr) return;
+      try {
+        const r = await fetch('/api/asr/status');
+        const data = await r.json();
+        if (data && data.running) {
+          $('asr-session-status').textContent = '运行中';
+          $('asr-session-status').classList.add('running');
+        } else {
+          $('asr-session-status').textContent = '未启动';
+          $('asr-session-status').classList.remove('running');
+        }
+      } catch (err) {}
+    },
+  };
+
+  // ============================================================
+  // 手机接入（USB）
+  // ============================================================
+  const Attach = {
+    connected: false,
+    serial: '',
+    pollTimer: null,
+    imgTick: 0,
+    refBusy: false,
+    opBusy: false,
+
+    init() {
+      const btn = $('attach-refresh');
+      if (btn) btn.addEventListener('click', () => this.refreshDevices());
+      const img = $('attach-camera-img');
+      if (img) {
+        img.addEventListener('error', () => {
+          img.style.display = 'none';
+          const empty = $('attach-camera-empty');
+          if (empty) {
+            empty.textContent = '暂无画面';
+            empty.style.display = 'flex';
+          }
+        });
+      }
+      this.refreshDevices();
+    },
+
+    setBadge(text, cls) {
+      const b = $('attach-badge');
+      if (!b) return;
+      b.textContent = text;
+      b.className = 'badge ' + (cls || 'gray');
+    },
+
+    setError(msg) {
+      const el = $('attach-error');
+      if (!el) return;
+      if (msg) {
+        el.textContent = msg;
+        el.style.display = 'block';
+      } else {
+        el.textContent = '';
+        el.style.display = 'none';
+      }
+    },
+
+    renderDevices(devices) {
+      const box = $('attach-device-list');
+      if (!box) return;
+      if (!devices || devices.length === 0) {
+        box.innerHTML = '<div class="placeholder">没有发现 USB 设备（确认手机已用 USB 连接电脑并开启 USB 调试）</div>';
+        return;
+      }
+      box.innerHTML = devices.map(d => {
+        const serial = escapeHtml(d.serial || '');
+        const model = escapeHtml(d.model || d.serial || '未知设备');
+        const st = escapeHtml(d.state_label || d.state || '未知');
+        let stCls = 'dev-state';
+        if (d.state === 'device') stCls += ' ok';
+        else if (d.state === 'unauthorized') stCls += ' warn';
+        else stCls += ' bad';
+        const isMine = this.connected && this.serial === d.serial;
+        const btn = isMine
+          ? '<button class="ctrl-btn" data-attach-act="disconnect">断开</button>'
+          : '<button class="ctrl-btn primary" data-attach-act="connect" data-serial="' +
+            serial + '">接入</button>';
+        return '<div class="attach-device">' +
+          '<span class="dev-model">' + model + '</span>' +
+          '<span class="dev-serial">' + serial + '</span>' +
+          '<span class="' + stCls + '">' + st + '</span>' +
+          btn + '</div>';
+      }).join('');
+      box.querySelectorAll('button[data-attach-act]').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const act = btn.getAttribute('data-attach-act');
+          if (act === 'disconnect') this.disconnect();
+          else this.connect(btn.getAttribute('data-serial') || '');
+        });
+      });
+    },
+
+    async refreshDevices() {
+      if (this.refBusy) return;
+      this.refBusy = true;
+      const btn = $('attach-refresh');
+      if (btn) btn.disabled = true;
+      try {
+        const r = await fetch('/api/attach/devices', { cache: 'no-store' });
+        const data = await r.json();
+        if (!data || !data.ok) {
+          this.setError((data && data.error) || '刷新 USB 设备失败');
+          return;
+        }
+        this.setError('');
+        if (data.connected) {
+          this.applyConnected(data.connected);
+          if (!this.pollTimer) this.startPolling();
+        } else if (this.connected) {
+          this.applyDisconnected();
+        }
+        this.renderDevices(data.devices || []);
+      } catch (err) {
+        this.setError('刷新 USB 设备失败：' + (err && err.message ? err.message : '请求失败'));
+      } finally {
+        this.refBusy = false;
+        if (btn) btn.disabled = false;
+      }
+    },
+    async connect(serial) {
+      if (!serial || this.opBusy) return;
+      this.opBusy = true;
+      this.setError('');
+      this.setBadge('接入中…', 'yellow');
+      const line = $('attach-conn-line');
+      if (line) line.textContent = '正在接入…（手机需解锁并允许 USB 调试）';
+      try {
+        const r = await fetch('/api/attach/connect', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ serial }),
+        });
+        const data = await r.json();
+        if (!data || !data.ok) {
+          this.setError((data && data.error) || '接入失败');
+          this.setBadge('未接入', 'gray');
+          if (line) line.textContent = '未接入';
+          return;
+        }
+        this.connected = true;
+        this.serial = serial;
+        this.setBadge('已接入', 'green');
+        await this.refreshStatus();
+        this.startPolling();
+        await this.refreshDevices();
+      } catch (err) {
+        this.setError('接入请求失败：' + (err && err.message ? err.message : '请求失败'));
+        this.setBadge('未接入', 'gray');
+      } finally {
+        this.opBusy = false;
+      }
+    },
+
+    async disconnect() {
+      if (this.opBusy) return;
+      this.opBusy = true;
+      this.stopPolling();
+      try {
+        await fetch('/api/attach/disconnect', { method: 'POST' });
+      } catch (err) {}
+      this.applyDisconnected();
+      this.opBusy = false;
+      await this.refreshDevices();
+    },
+
+    applyDisconnected() {
+      this.connected = false;
+      this.serial = '';
+      this.stopPolling();
+      this.setBadge('未接入', 'gray');
+      const conn = $('attach-conn-line');
+      if (conn) conn.textContent = '未接入';
+      const mic = $('attach-mic-line');
+      if (mic) { mic.textContent = '麦克风 16 kHz ✗'; mic.className = 'bad'; }
+      const cam = $('attach-camera-line');
+      if (cam) { cam.textContent = '摄像头 — ✗'; cam.className = 'bad'; }
+      const img = $('attach-camera-img');
+      if (img) { img.removeAttribute('src'); img.style.display = 'none'; }
+      const empty = $('attach-camera-empty');
+      if (empty) { empty.textContent = '暂无画面'; empty.style.display = 'flex'; }
+    },
+
+    applyConnected(st) {
+      if (!st || !st.connected) { this.applyDisconnected(); return; }
+      this.connected = true;
+      this.serial = st.serial || this.serial || '';
+      this.setBadge('已接入', 'green');
+      const model = st.model || st.serial || '手机';
+      const conn = $('attach-conn-line');
+      if (conn) conn.textContent = '已接入：' + model + '（' + (st.serial || '') + '）';
+      const hello = st.hello || {};
+      const micH = hello.mic || {};
+      const micOk = !!micH.available;
+      const mic = $('attach-mic-line');
+      if (mic) {
+        const rate = micH.sampleRate || 16000;
+        const alive = st.mic && st.mic.alive;
+        const bytes = (st.mic && st.mic.bytes) || 0;
+        mic.textContent = '麦克风 ' + Math.round(rate / 1000) + ' kHz ' +
+          (micOk ? '✓' : '✗') +
+          (alive ? ' · 有数据（' + bytes + ' 字节）' : '') +
+          (micH.error ? ' · ' + micH.error : '');
+        mic.className = micOk ? 'ok' : 'bad';
+      }
+      const camH = hello.camera || {};
+      const camOk = !!camH.available;
+      const cam = $('attach-camera-line');
+      if (cam) {
+        const label = camH.label || '未选镜头';
+        const w = camH.width || 0, h = camH.height || 0;
+        const res = (w > 0 && h > 0) ? (w + '×' + h) : '—';
+        cam.textContent = '摄像头 ' + label + ' ' + res + ' ' +
+          (camOk ? '✓' : '✗') + (camH.error ? ' · ' + camH.error : '');
+        cam.className = camOk ? 'ok' : 'bad';
+      }
+      const errs = [];
+      if (micH.error) errs.push('麦克风：' + micH.error);
+      if (camH.error) errs.push('摄像头：' + camH.error);
+      this.setError(errs.join('；'));
+    },
+    refreshCamera() {
+      if (!this.connected) return;
+      const img = $('attach-camera-img');
+      const empty = $('attach-camera-empty');
+      if (!img) return;
+      this.imgTick += 1;
+      img.onload = () => {
+        img.style.display = 'block';
+        if (empty) empty.style.display = 'none';
+      };
+      img.src = '/api/attach/camera.jpg?t=' + Date.now() + '_' + this.imgTick;
+    },
+
+    async refreshStatus() {
+      if (!this.connected) return;
+      try {
+        const r = await fetch('/api/attach/status', { cache: 'no-store' });
+        const data = await r.json();
+        if (!data || !data.ok) return;
+        if (!data.connected) {
+          this.applyDisconnected();
+          this.setError('手机已断开（USB）');
+          this.refreshDevices();
+          return;
+        }
+        this.applyConnected(data);
+        this.refreshCamera();
+      } catch (err) {
+        // 单次轮询失败不立刻断开，下一轮再试
+      }
+    },
+
+    startPolling() {
+      this.stopPolling();
+      this.pollTimer = setInterval(() => this.refreshStatus(), 1500);
+      this.refreshCamera();
+    },
+
+    stopPolling() {
+      if (this.pollTimer) {
+        clearInterval(this.pollTimer);
+        this.pollTimer = null;
+      }
+    },
+  };
+
+
+  // ============================================================
+  // 无线接入（同一 Wi-Fi · 蜂群）
+  // ============================================================
+  const Wireless = {
+    connected: false,
+    nodeId: '',
+    timer: null,
+    busy: false,
+    opBusy: false,
+    imgTick: 0,
+    lastStatus: null,
+
+    init() {
+      const btn = $('wireless-refresh');
+      if (btn) btn.addEventListener('click', () => this.refreshPeers(true));
+      const img = $('wireless-camera-img');
+      if (img) {
+        img.addEventListener('error', () => {
+          img.style.display = 'none';
+          const empty = $('wireless-camera-empty');
+          if (empty) { empty.textContent = '暂无画面'; empty.style.display = 'flex'; }
+        });
+      }
+      this.refreshStatus();
+      this.refreshPeers();
+      if (!this.timer) {
+        this.timer = setInterval(() => {
+          if (document.hidden || this.busy) return;
+          this.busy = true;
+          Promise.all([this.refreshStatus(), this.refreshPeers()])
+            .finally(() => { this.busy = false; });
+        }, 2000);
+      }
+    },
+
+    setBadge(text, cls) {
+      const b = $('wireless-badge');
+      if (!b) return;
+      b.textContent = text;
+      b.className = 'badge ' + (cls || 'gray');
+    },
+
+    setError(msg) {
+      const el = $('wireless-error');
+      if (!el) return;
+      if (msg) {
+        el.textContent = msg;
+        el.style.display = 'block';
+      } else {
+        el.textContent = '';
+        el.style.display = 'none';
+      }
+    },
+
+    async refreshPeers(manual) {
+      if (manual) this.setError('');
+      try {
+        const r = await fetch('/api/attach/wireless/peers', { cache: 'no-store' });
+        const data = await r.json();
+        if (!data || !data.ok) {
+          this.renderPeers([]);
+          this.setError((data && data.error) || '读取信任手机失败');
+          return;
+        }
+        if (data.error) this.setError(data.error);
+        this.renderPeers(data.peers || []);
+      } catch (err) {
+        if (manual) {
+          this.setError('读取信任手机失败：' + (err && err.message ? err.message : '请求失败'));
+        }
+      }
+    },
+
+    renderPeers(peers) {
+      const box = $('wireless-peer-list');
+      if (!box) return;
+      if (!peers || !peers.length) {
+        box.innerHTML = '<div class="placeholder">没有信任的手机（先在电脑蜂群管理页完成配对，再启动电脑蜂群）</div>';
+        return;
+      }
+      box.innerHTML = peers.map(p => {
+        const nid = escapeHtml(p.node_id || '');
+        const name = escapeHtml(p.name || p.node_id || '未知设备');
+        const cands = (Array.isArray(p.candidates) && p.candidates.length)
+          ? p.candidates.map(c => escapeHtml(String(c))).join(' / ')
+          : '地址未知（先让手机连一次蜂群）';
+        const isMine = this.connected && this.nodeId === p.node_id;
+        const stText = isMine ? '已接入（无线）' : '已信任 · 在线未知';
+        const stCls = 'dev-state' + (isMine ? ' ok' : '');
+        const btn = isMine
+          ? '<button class="ctrl-btn" type="button" data-wireless-act="disconnect">断开</button>'
+          : '<button class="ctrl-btn primary" type="button" data-wireless-act="connect" data-node-id="' +
+            nid + '">无线接入</button>';
+        return '<div class="attach-device">' +
+          '<span class="dev-model">' + name + '</span>' +
+          '<span class="wireless-peer-addr">' + cands + '</span>' +
+          '<span class="' + stCls + '">' + stText + '</span>' +
+          btn + '</div>';
+      }).join('');
+      box.querySelectorAll('button[data-wireless-act]').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const act = btn.getAttribute('data-wireless-act');
+          if (act === 'disconnect') this.disconnect();
+          else this.connect(btn.getAttribute('data-node-id') || '');
+        });
+      });
+    },
+    applyStatus(st) {
+      const on = !!(st && st.connected);
+      this.connected = on;
+      this.lastStatus = st || null;
+      this.nodeId = on ? (st.node_id || '') : '';
+      this.setBadge(on ? '已接入（无线）' : '未接入', on ? 'green' : 'gray');
+
+      const conn = $('wireless-conn-line');
+      if (conn) {
+        if (on) {
+          const hp = st.host ? (' · ' + st.host + ':' + (st.port || '')) : '';
+          conn.textContent = '已接入（无线）：' + (st.name || st.node_id || '手机') + hp;
+        } else {
+          conn.textContent = '未接入（无线）';
+        }
+      }
+      const mic = $('wireless-mic-line');
+      if (mic) {
+        const ok = !!(on && st.mic_ok);
+        mic.textContent = '麦克风 ' + (ok ? '✓' : '✗') +
+          (st && st.last_mic_bytes ? (' · 最近 ' + st.last_mic_bytes + ' 字节') : '') +
+          (st && st.mic_error ? (' · ' + st.mic_error) : '');
+        mic.className = ok ? 'ok' : 'bad';
+      }
+      const cam = $('wireless-camera-line');
+      if (cam) {
+        const ok = !!(on && st.camera_ok);
+        let t = '摄像头 ' + (ok ? '✓' : '✗');
+        if (st && st.last_camera_at) {
+          try { t += ' · 最近 ' + new Date(st.last_camera_at * 1000).toLocaleTimeString(); } catch (e) {}
+        }
+        if (st && st.camera_error) t += ' · ' + st.camera_error;
+        cam.textContent = t;
+        cam.className = ok ? 'ok' : 'bad';
+      }
+      if ((st && st.error) || !on) {
+        if (st && st.error) this.setError(st.error);
+        else if (!this.opBusy) this.setError('');
+      } else if (!this.opBusy) {
+        this.setError('');
+      }
+      this.refreshCamera();
+    },
+
+    refreshCamera() {
+      const img = $('wireless-camera-img');
+      const empty = $('wireless-camera-empty');
+      if (!img) return;
+      const show = this.connected && !Attach.connected;
+      if (!show) {
+        img.removeAttribute('src');
+        img.style.display = 'none';
+        if (empty) { empty.textContent = '暂无画面'; empty.style.display = 'flex'; }
+        return;
+      }
+      this.imgTick += 1;
+      img.onload = () => {
+        img.style.display = 'block';
+        if (empty) empty.style.display = 'none';
+      };
+      img.src = '/api/attach/camera.jpg?t=' + Date.now() + '_' + this.imgTick;
+    },
+
+    async refreshStatus() {
+      try {
+        const r = await fetch('/api/attach/wireless/status', { cache: 'no-store' });
+        const data = await r.json();
+        if (!data) return;
+        this.applyStatus(data);
+      } catch (err) {
+        // 单次轮询失败不立刻断开
+      }
+    },
+
+    async connect(nodeId) {
+      if (!nodeId || this.opBusy) return;
+      this.opBusy = true;
+      this.setError('');
+      this.setBadge('接入中…', 'yellow');
+      const line = $('wireless-conn-line');
+      if (line) line.textContent = '正在探测手机地址并接入…';
+      try {
+        const r = await fetch('/api/attach/wireless/connect', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ node_id: nodeId }),
+        });
+        let data = null;
+        try { data = await r.json(); } catch (e) {}
+        if (!data || !data.ok) {
+          this.setError((data && data.error) || ('无线接入失败（HTTP ' + r.status + '）'));
+          this.setBadge('未接入', 'gray');
+          if (line) line.textContent = '未接入（无线）';
+          if (data && data.status) this.applyStatus(data.status);
+          return;
+        }
+        if (data.status) this.applyStatus(data.status);
+        await this.refreshStatus();
+        await this.refreshPeers(true);
+      } catch (err) {
+        this.setError('无线接入请求失败：' + (err && err.message ? err.message : '请求失败'));
+        this.setBadge('未接入', 'gray');
+      } finally {
+        this.opBusy = false;
+      }
+    },
+
+    async disconnect() {
+      if (this.opBusy) return;
+      this.opBusy = true;
+      try {
+        await fetch('/api/attach/wireless/disconnect', { method: 'POST' });
+      } catch (err) {}
+      this.opBusy = false;
+      await this.refreshStatus();
+      await this.refreshPeers(true);
+    },
+  };
+
+  // ============================================================
+  // 电脑输出（虚拟摄像头）
+  // ============================================================
+  const VirtualOut = {
+    pollTimer: null,
+    lastStatus: null,
+    actionError: '',
+    busyCam: false,
+    camStartingUntil: 0,
+
+    init() {
+      const camBtn = $('vout-cam-btn');
+      if (camBtn) camBtn.addEventListener('click', () => this.toggleCam());
+      const copyBtn = $('vout-copy');
+      if (copyBtn) copyBtn.addEventListener('click', () => this.copyDevice());
+      const tip = $('vout-tip');
+      if (tip) tip.addEventListener('click', () => this.copyDevice());
+      this.refreshStatus();
+      if (!this.pollTimer) {
+        this.pollTimer = setInterval(() => {
+          if (!document.hidden) this.refreshStatus();
+        }, 2000);
+      }
+    },
+
+    setBadge(text, cls) {
+      const b = $('vout-badge');
+      if (!b) return;
+      b.textContent = text;
+      b.className = 'badge ' + (cls || 'gray');
+    },
+
+    setError(msg) {
+      const el = $('vout-error');
+      if (!el) return;
+      if (msg) {
+        el.textContent = msg;
+        el.style.display = 'block';
+      } else {
+        el.textContent = '';
+        el.style.display = 'none';
+      }
+    },
+
+    renderError(cam) {
+      const errs = [];
+      if (cam && cam.error) errs.push(cam.error);
+      if (this.actionError && errs.indexOf(this.actionError) < 0) {
+        errs.push(this.actionError);
+      }
+      this.setError(errs.join('；'));
+    },
+
+    renderStatus(data) {
+      if (!data || data.ok === false) return;
+      this.lastStatus = data;
+      const cam = data.camera || {};
+      const attach = data.attach || {};
+
+      const camSt = $('vout-cam-status');
+      if (camSt) {
+        const parts = [];
+        parts.push(cam.obs_installed ? 'OBS 已装 ✓' : 'OBS 未装 ✗');
+        parts.push(cam.vcam_registered ? '虚拟摄像头已注册 ✓' : '虚拟摄像头未注册 ✗');
+        if (cam.obs_running) {
+          if (cam.owned) {
+            parts.push(cam.vcam_active ? 'OBS 运行中 · 虚拟摄像头开启 ✓' : 'OBS 运行中');
+          } else {
+            parts.push('检测到你的 OBS 在运行（请先完全退出）');
+          }
+        } else {
+          parts.push('OBS 未运行');
+        }
+        if (!attach.connected) parts.push('先在上面接入手机');
+        camSt.textContent = parts.join(' · ');
+        let cls = 'warn';
+        if (cam.vcam_active) cls = 'ok';
+        else if (!cam.obs_installed || !cam.vcam_registered) cls = 'bad';
+        camSt.className = 'vout-status ' + cls;
+        camSt.title = cam.obs_exe || '';
+      }
+      const camBtn = $('vout-cam-btn');
+      if (camBtn) {
+        if (cam.vcam_active) camBtn.textContent = '关闭';
+        else if (Date.now() < this.camStartingUntil) camBtn.textContent = '启动中…';
+        else camBtn.textContent = '开启';
+        camBtn.className = 'ctrl-btn vout-btn' + (cam.vcam_active ? '' : ' primary');
+        camBtn.disabled = this.busyCam;
+      }
+
+      if (cam.vcam_active || cam.error) this.camStartingUntil = 0;
+      if (cam.vcam_active) this.setBadge('输出中', 'green');
+      else if (cam.obs_running && !cam.owned) this.setBadge('OBS 被占用', 'yellow');
+      else this.setBadge('未开启', 'gray');
+
+      this.renderError(cam);
+    },
+    async refreshStatus() {
+      try {
+        const r = await fetch('/api/virtual/status', { cache: 'no-store' });
+        const data = await r.json();
+        this.renderStatus(data);
+      } catch (err) {}
+    },
+
+    async post(path) {
+      const r = await fetch(path, { method: 'POST' });
+      return await r.json();
+    },
+
+    async toggleCam() {
+      if (this.busyCam) return;
+      const st = this.lastStatus && this.lastStatus.camera ? this.lastStatus.camera : {};
+      this.busyCam = true;
+      const btn = $('vout-cam-btn');
+      if (btn) btn.disabled = true;
+      this.actionError = '';
+      try {
+        const data = await this.post(st.vcam_active ? '/api/virtual/camera/stop' : '/api/virtual/camera/start');
+        if (!data || !data.ok) {
+          this.actionError = (data && data.error) || '虚拟摄像头操作失败';
+        } else {
+          this.actionError = '';
+          if (!st.vcam_active) this.camStartingUntil = Date.now() + 30000;
+        }
+      } catch (err) {
+        this.actionError = '虚拟摄像头操作失败：' + (err && err.message ? err.message : '请求失败');
+      } finally {
+        this.busyCam = false;
+        await this.refreshStatus();
+      }
+    },
+
+    async copyDevice() {
+      const text = 'OBS Virtual Camera';
+      try {
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          await navigator.clipboard.writeText(text);
+        } else {
+          const ta = document.createElement('textarea');
+          ta.value = text;
+          document.body.appendChild(ta);
+          ta.select();
+          document.execCommand('copy');
+          document.body.removeChild(ta);
+        }
+        const btn = $('vout-copy');
+        if (btn) {
+          const old = btn.textContent;
+          btn.textContent = '已复制';
+          setTimeout(() => { btn.textContent = old; }, 1500);
+        }
+      } catch (err) {
+        this.actionError = '复制失败：请手动选中设备名复制';
+        this.renderError(this.lastStatus && this.lastStatus.camera);
+      }
+    },
+  };
+
+  // ============================================================
+  // 手机扬声器（电脑声音 → 手机）
+  // ============================================================
+  const Speaker = {
+    pollTimer: null,
+    lastStatus: null,
+    actionError: '',
+    busy: false,
+
+    init() {
+      const btn = $('speaker-btn');
+      if (btn) btn.addEventListener('click', () => this.toggle());
+      this.refreshStatus();
+      if (!this.pollTimer) {
+        this.pollTimer = setInterval(() => {
+          if (!document.hidden) this.refreshStatus();
+        }, 2000);
+      }
+    },
+
+    setBadge(text, cls) {
+      const b = $('speaker-badge');
+      if (!b) return;
+      b.textContent = text;
+      b.className = 'badge ' + (cls || 'gray');
+    },
+
+    setError(msg) {
+      const el = $('speaker-error');
+      if (!el) return;
+      if (msg) {
+        el.textContent = msg;
+        el.style.display = 'block';
+      } else {
+        el.textContent = '';
+        el.style.display = 'none';
+      }
+    },
+
+    renderStatus(data) {
+      if (!data || typeof data !== 'object') return;
+      this.lastStatus = data;
+      const running = !!data.running;
+      const connected = !!data.attach_connected;
+
+      if (connected && !running && this.actionError === '先在上面接入手机') {
+        this.actionError = '';
+      }
+      const errs = [];
+      if (data.error) errs.push(String(data.error));
+      if (this.actionError && errs.indexOf(this.actionError) < 0) errs.push(this.actionError);
+      this.setError(errs.join('；'));
+
+      const dot = $('speaker-dot');
+      if (dot) {
+        let cls = 'speaker-dot';
+        if (running && connected) cls += ' ok';
+        else if (running) cls += ' warn';
+        else if (data.error) cls += ' bad';
+        dot.className = cls;
+      }
+
+      const st = $('speaker-status');
+      if (st) {
+        let text = '未开启';
+        if (running && connected) {
+          text = (Number(data.sent_bytes || 0) > 0)
+            ? '正在推送电脑声音 → 手机'
+            : '已开启，等待电脑声音…';
+          st.className = 'vout-status ok';
+        } else if (running) {
+          text = '手机断开了，等它回来';
+          st.className = 'vout-status warn';
+        } else if (connected) {
+          text = '未开启（手机已接入）';
+          st.className = 'vout-status';
+        } else {
+          text = '未开启（先在上面接入手机）';
+          st.className = 'vout-status bad';
+        }
+        st.textContent = text;
+      }
+
+      const sentEl = $('speaker-sent');
+      if (sentEl) {
+        const mb = (Number(data.sent_bytes || 0) / 1048576).toFixed(2);
+        sentEl.textContent = '已推 ' + mb + ' MB';
+      }
+
+      const btn = $('speaker-btn');
+      if (btn) {
+        btn.textContent = running ? '关闭' : '开启';
+        btn.className = 'ctrl-btn vout-btn' + (running ? '' : ' primary');
+        btn.disabled = this.busy;
+      }
+
+      if (running && connected) this.setBadge('推送中', 'green');
+      else if (running) this.setBadge('等手机重连', 'yellow');
+      else if (connected) this.setBadge('未开启', 'gray');
+      else this.setBadge('未接入', 'gray');
+    },
+
+    async refreshStatus() {
+      try {
+        const r = await fetch('/api/speaker/status', { cache: 'no-store' });
+        const data = await r.json();
+        if (data) this.renderStatus(data);
+      } catch (err) { /* Controller 暂时不在就等下一轮 */ }
+    },
+
+    async toggle() {
+      if (this.busy) return;
+      const wasRunning = !!(this.lastStatus && this.lastStatus.running);
+      this.busy = true;
+      const btn = $('speaker-btn');
+      if (btn) btn.disabled = true;
+      this.actionError = '';
+      try {
+        const r = await fetch(wasRunning ? '/api/speaker/stop' : '/api/speaker/start', { method: 'POST' });
+        const data = await r.json();
+        if (!data || data.ok === false) {
+          this.actionError = (data && data.error) || (wasRunning ? '关闭手机扬声器失败' : '打开手机扬声器失败');
+          if (data) this.renderStatus(data);
+        } else {
+          this.renderStatus(data);
+        }
+      } catch (err) {
+        this.actionError = '手机扬声器操作失败：' + (err && err.message ? err.message : '请求失败');
+        this.setError(this.actionError);
+      } finally {
+        this.busy = false;
+        await this.refreshStatus();
+      }
+    },
+  };
+
+  // ============================================================
+  // 手机扫码（手机当扫码枪）
+  // 无定时器；只碰自己的 qr-* 元素；结果/错误一律 value / textContent
+  // ============================================================
+  const QR_STATUS_IDLE = '先在上面接入手机（USB 或无线），把二维码对着手机摄像头，再点「扫一下」。';
+  const QrScan = {
+    busy: false,
+    text: '',
+    _copyTimer: null,
+
+    init() {
+      const scanBtn = $('qr-scan-btn');
+      const copyBtn = $('qr-copy-btn');
+      const clearBtn = $('qr-clear-btn');
+      if (scanBtn) scanBtn.addEventListener('click', () => this.scan());
+      if (copyBtn) {
+        copyBtn.disabled = true;
+        copyBtn.addEventListener('click', () => this.copy());
+      }
+      if (clearBtn) clearBtn.addEventListener('click', () => this.clear());
+    },
+
+    setStatus(text) {
+      const el = $('qr-status');
+      if (el) el.textContent = String(text || '');
+    },
+
+    setBadge(text, cls) {
+      const el = $('qr-badge');
+      if (!el) return;
+      el.className = 'badge ' + (cls || 'gray');
+      el.textContent = String(text || '');
+    },
+
+    showResult(text, meta) {
+      const ta = $('qr-result');
+      const copyBtn = $('qr-copy-btn');
+      this.text = String(text || '');
+      if (ta) {
+        ta.value = this.text;
+        ta.style.display = this.text ? 'block' : 'none';
+      }
+      if (copyBtn) copyBtn.disabled = !this.text;
+      const kind = meta && meta.format === 'barcode' ? '条形码' : '二维码';
+      const src = meta && meta.source === 'usb' ? 'USB 手机' : '无线手机';
+      this.setStatus('识别成功（' + kind + ' · 来源：' + src + '）');
+      this.setBadge('已识别', 'green');
+    },
+
+    clear() {
+      this.text = '';
+      const ta = $('qr-result');
+      const copyBtn = $('qr-copy-btn');
+      if (ta) {
+        ta.value = '';
+        ta.style.display = 'none';
+      }
+      if (copyBtn) copyBtn.disabled = true;
+      this.setStatus(QR_STATUS_IDLE);
+      this.setBadge('待扫描', 'gray');
+    },
+
+    async scan() {
+      if (this.busy) return;
+      const btn = $('qr-scan-btn');
+      this.busy = true;
+      if (btn) btn.disabled = true;
+      this.clear();
+      this.setStatus('正在让手机拍一张并识别…');
+      this.setBadge('扫描中', 'gray');
+      try {
+        const r = await fetch('/api/qr/scan', { method: 'POST', cache: 'no-store' });
+        let data = null;
+        try {
+          data = await r.json();
+        } catch (err) {
+          data = null;
+        }
+        if (data && data.ok === true) {
+          this.showResult(data.text, data);
+        } else if (data && data.ok === false) {
+          this.clear();
+          this.setStatus(data.error || '没识别到二维码：把码放正、离近一点、光线亮一点');
+          this.setBadge('没扫到', 'yellow');
+        } else {
+          this.clear();
+          this.setStatus('扫码请求失败：请确认助手还开着，再试一次');
+          this.setBadge('未连上', 'gray');
+        }
+      } catch (err) {
+        this.clear();
+        this.setStatus('扫码请求失败：请确认助手还开着，再试一次');
+        this.setBadge('未连上', 'gray');
+      } finally {
+        this.busy = false;
+        if (btn) btn.disabled = false;
+      }
+    },
+
+    async copy() {
+      const ta = $('qr-result');
+      const text = this.text || (ta && ta.value) || '';
+      if (!text) return;
+      let ok = false;
+      try {
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          await navigator.clipboard.writeText(text);
+          ok = true;
+        } else {
+          throw new Error('no clipboard');
+        }
+      } catch (err) {
+        try {
+          const tmp = document.createElement('textarea');
+          tmp.value = text;
+          document.body.appendChild(tmp);
+          tmp.select();
+          ok = document.execCommand('copy');
+          document.body.removeChild(tmp);
+        } catch (err2) {
+          ok = false;
+        }
+      }
+      if (ok) {
+        const btn = $('qr-copy-btn');
+        if (btn) {
+          const old = btn.textContent;
+          btn.textContent = '已复制';
+          if (this._copyTimer) clearTimeout(this._copyTimer);
+          this._copyTimer = setTimeout(() => {
+            btn.textContent = old;
+            this._copyTimer = null;
+          }, 1500);
+        }
+      } else {
+        this.setStatus('复制失败：请手动选中结果框里的文字，按 Ctrl+C 复制');
+        if (ta) {
+          ta.focus();
+          ta.select();
+        }
+      }
+    },
+  };
+
+  // ============================================================
+  // 手机提示屏（无线）
+  // 无定时器；只碰自己的 sc-* 元素；状态文案一律 textContent / value
+  // ============================================================
+  const ScreenBoard = {
+    busy: false,
+
+    init() {
+      const sendBtn = $('sc-send-btn');
+      const clearBtn = $('sc-clear-btn');
+      if (sendBtn) sendBtn.addEventListener('click', () => this.send());
+      if (clearBtn) clearBtn.addEventListener('click', () => this.clear());
+    },
+
+    setStatus(text) {
+      const el = $('sc-status');
+      if (el) el.textContent = String(text || '');
+    },
+
+    setBadge(text, cls) {
+      const el = $('sc-badge');
+      if (!el) return;
+      el.className = 'badge ' + (cls || 'gray');
+      el.textContent = String(text || '');
+    },
+
+    clear() {
+      const input = $('sc-input');
+      if (input) input.value = '';
+      this.setStatus('先输入要显示的内容（1–200 个字），再点「发到手机」。');
+      this.setBadge('待发送', 'gray');
+    },
+
+    async send() {
+      if (this.busy) return;
+      const text = ($('sc-input').value || '').trim();
+      if (!text) {
+        this.setStatus('请先输入要显示的内容（1–200 个字）');
+        this.setBadge('没发', 'yellow');
+        return;
+      }
+      const duration = parseInt($('sc-duration').value, 10) || 30;
+      const btn = $('sc-send-btn');
+      this.busy = true;
+      if (btn) btn.disabled = true;
+      this.setStatus('正在发到手机…');
+      try {
+        const r = await fetch('/api/screen/show', { method: 'POST', cache: 'no-store', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text: text, duration_sec: duration }) });
+        let data = null;
+        try {
+          data = await r.json();
+        } catch (err) {
+          data = null;
+        }
+        if (data && data.ok === true) {
+          this.setStatus('已发到手机：' + String(data.text || text) + '（显示 ' + Math.round(Number(data.duration_ms) / 1000) + ' 秒）');
+          this.setBadge('已发送', 'green');
+        } else if (data && data.ok === false) {
+          this.setStatus(String(data.error || '发送失败'));
+          this.setBadge('没发出去', 'yellow');
+        } else {
+          this.setStatus('发送请求失败：请确认助手还开着，再试一次');
+          this.setBadge('未连上', 'gray');
+        }
+      } catch (err) {
+        this.setStatus('发送请求失败：请确认助手还开着，再试一次');
+        this.setBadge('未连上', 'gray');
+      } finally {
+        this.busy = false;
+        if (btn) btn.disabled = false;
+      }
+    },
+  };
+
+  // ============================================================
+  // 工具
+  // ============================================================
+  function escapeHtml(s) {
+    return String(s).replace(/[&<>"']/g, c => ({
+      '&': '&amp;', '<': '&lt;', '>': '&gt;',
+      '"': '&quot;', "'": '&#39;'
+    })[c]);
+  }
+
+  // ============================================================
+  // 对话输入（打字 → 加进预构建 prompt → 送 LLM）
+  // ============================================================
+  const Chat = {
+    busy: false,
+
+    append(who, text, cls) {
+      const log = $('chat-log');
+      if (!log) return;
+      const row = document.createElement('div');
+      row.style.marginBottom = '8px';
+      const nameSpan = document.createElement('span');
+      nameSpan.textContent = who + '：';
+      nameSpan.className = 'who ' + (cls === 'user' ? 'who-user' : 'who-bot');
+      const body = document.createElement('span');
+      body.textContent = text;
+      body.style.whiteSpace = 'pre-wrap';
+      row.appendChild(nameSpan);
+      row.appendChild(body);
+      log.appendChild(row);
+      log.scrollTop = log.scrollHeight;
+    },
+
+    async send() {
+      const input = $('chat-input');
+      const text = (input.value || '').trim();
+      if (!text || this.busy) return;
+      input.value = '';
+      this.append('我', text, 'user');
+
+      this.busy = true;
+      const badge = $('chat-badge');
+      if (badge) { badge.textContent = '思考中…'; badge.className = 'badge yellow'; }
+      this.append('助手', '（等模型回答…）', 'bot');
+      const pending = $('chat-log').lastElementChild;
+
+      try {
+        const r = await fetch('/api/chat', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ text }),
+        });
+        const raw = await r.text();
+        let data = {};
+        try {
+          data = JSON.parse(raw);
+        } catch (e) {
+          // 服务端 500 时返回的是 "Internal Server Error" 纯文本，直接 r.json() 会抛
+          // "Unexpected token 'I'"，看起来像前端坏了 —— 这里说清是哪一步出的问题
+          throw new Error('服务端返回 ' + r.status + '（不是 JSON）：' + raw.slice(0, 120));
+        }
+        pending.remove();
+        if (data.ok && data.text) {
+          this.append('助手', data.text, 'bot');
+          if (badge) {
+            badge.textContent = (data.vision ? '视觉' : '文本') + ' · ' + (data.elapsed || '?') + 's';
+            badge.className = 'badge green';
+          }
+        } else {
+          this.append('助手', '[失败] ' + (data.error || '未知错误'), 'bot');
+          if (badge) { badge.textContent = '失败'; badge.className = 'badge red'; }
+        }
+      } catch (err) {
+        if (pending) pending.remove();
+        this.append('助手', '[请求异常] ' + (err.message || err), 'bot');
+        if (badge) { badge.textContent = '异常'; badge.className = 'badge red'; }
+      } finally {
+        this.busy = false;
+        input.focus();
+        this.syncHistory();
+      }
+    },
+
+    /** 看一眼控制器还记得多少轮（用来确认"新对话"真的清干净了） */
+    async syncHistory() {
+      const el = $('chat-ctx');
+      if (!el) return;
+      try {
+        const r = await fetch('/api/history', { cache: 'no-store' });
+        const d = await r.json();
+        if (d && d.ok) {
+          const turns = d.turns || 0;
+          const msgs = (typeof d.messages === 'number') ? d.messages : (turns * 2);
+          el.textContent = '上下文 ' + turns + ' 轮';
+          el.title = '模型现在能看到 ' + turns + ' 轮（' + msgs + ' 条）历史；点「新对话」清空';
+          el.className = 'badge ' + (turns > 0 ? 'yellow' : 'gray');
+        }
+      } catch (e) { /* 拿不到就不显示，不影响聊天 */ }
+    },
+
+    /** 新对话：清空控制器的上下文 + 清屏 */
+    async clear() {
+      if (!confirm('开始新对话？助手会忘掉之前的聊天上下文（屏幕也清空）。')) return;
+      try {
+        const r = await fetch('/api/chat/clear', { method: 'POST' });
+        const raw = await r.text();
+        let d = {};
+        try {
+          d = JSON.parse(raw);
+        } catch (e) {
+          d = { ok: false, error: '服务端返回 ' + r.status + '：' + raw.slice(0, 100) };
+        }
+        if (d.ok) {
+          const log = $('chat-log');
+          if (log) log.innerHTML = '';
+          const nTurn = d.cleared || 0;
+          const nMsg = (typeof d.cleared_messages === 'number') ? d.cleared_messages : nTurn * 2;
+          this.append('助手', (nTurn > 0
+            ? ('（已开始新对话，之前的上下文清空了，共清掉 ' + nTurn + ' 轮 / ' + nMsg + ' 条）')
+            : '（已经是新对话了：控制器里本来就没有历史）'), 'bot');
+          const badge = $('chat-badge');
+          if (badge) { badge.textContent = '新对话'; badge.className = 'badge gray'; }
+        } else {
+          this.append('助手', '[清空失败] ' + (d.error || '未知错误'), 'bot');
+        }
+      } catch (e) {
+        this.append('助手', '[清空失败] ' + (e.message || e), 'bot');
+      } finally {
+        this.syncHistory();
+      }
+    },
+
+    init() {
+      const btn = $('chat-send');
+      const input = $('chat-input');
+      if (!btn || !input) return;
+      btn.addEventListener('click', () => this.send());
+      input.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter' && !e.shiftKey) {
+          e.preventDefault();
+          this.send();
+        }
+      });
+      const nb = $('chat-new');
+      if (nb) nb.addEventListener('click', () => this.clear());
+      this.syncHistory();
+      setInterval(() => this.syncHistory(), 5000);
+    },
+  };
+
+  // ============================================================
+  // 初始化
+  // ============================================================
+  async function loadLlmCaps() {
+    const el = $('llm-caps-badge');
+    if (!el) return;
+    try {
+      const r = await fetch('/api/llm/caps');
+      const c = await r.json();
+      if (!c || !c.ok) { el.textContent = '能力未知'; return; }
+      const name = String(c.model || '').split(/[\\/]/).pop().replace(/\.gguf$/i, '');
+      el.textContent = name + (c.vision ? ' · 视觉' : ' · 文本');
+      el.className = 'badge ' + (c.vision ? 'green' : 'gray');
+      el.title = '输入模态: ' + (c.input_modalities || []).join(', ');
+    } catch (err) {
+      el.textContent = '能力未知';
+    }
+  }
+
+  (async () => {
+    await loadAppConfig();
+    bindDownloadButtons();
+    connect();
+    Chat.init();
+    loadLlmCaps();
+
+    refreshCvOfflineHint();
+  setInterval(refreshCvImages, 1000);
+    refreshCvImages();
+
+    await YOLO.refreshStatus();
+    $('btn-yolo').addEventListener('click', () => {
+      if (YOLO.hasAnnot) {
+        YOLO.openWindow();
+      } else {
+        YOLO.start();
+      }
+    });
+    setInterval(() => YOLO.refreshStatus(), 5000);
+
+    if (appConfig.enable_asr) {
+      $('asr-source').addEventListener('change', ASR_CTRL.loadDevices);
+      $('btn-asr-start').addEventListener('click', ASR_CTRL.start);
+      $('btn-asr-stop').addEventListener('click', ASR_CTRL.stop);
+      ASR_CTRL.loadDevices();
+      ASR_CTRL.refreshStatus();
+      setInterval(ASR_CTRL.refreshStatus, 3000);
+    }
+
+    if ($('attach-refresh')) {
+      Attach.init();
+    }
+
+    if ($('wireless-panel')) {
+      Wireless.init();
+    }
+
+    if ($('vout-panel')) {
+      VirtualOut.init();
+    }
+
+    if ($('speaker-panel')) {
+      Speaker.init();
+    }
+
+    if ($('qr-panel')) {
+      QrScan.init();
+    }
+
+    if ($('screen-panel')) {
+      ScreenBoard.init();
+    }
+
+    updateDraftEmptyHint();
+  })();
+})();
+</script>
+
+<script>
+/* 主题切换：手动选择 > 系统偏好；只操作 <html data-theme>，不动其他逻辑 */
+(function () {
+  var KEY = "assistant-theme";
+  var root = document.documentElement;
+  function sysDark() {
+    return window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches;
+  }
+  function apply(mode) {
+    root.setAttribute("data-theme", mode);
+    var btn = document.getElementById("__themeBtn");
+    if (btn) {
+      btn.querySelector(".ic").textContent = mode === "dark" ? "☀️" : "🌙";
+      btn.querySelector(".tx").textContent = mode === "dark" ? "白天" : "黑夜";
+    }
+  }
+  var saved = null;
+  try { saved = localStorage.getItem(KEY); } catch (e) {}
+  apply(saved || (sysDark() ? "dark" : "light"));
+
+  function mount() {
+    var bar = document.querySelector(".topbar") || document.querySelector("header");
+    if (!bar || document.getElementById("__themeBtn")) return;
+    var btn = document.createElement("button");
+    btn.id = "__themeBtn";
+    btn.className = "theme-btn";
+    btn.type = "button";
+    btn.innerHTML = '<span class="ic">🌙</span><span class="tx">黑夜</span>';
+    btn.title = "切换白天 / 黑夜";
+    btn.addEventListener("click", function () {
+      var next = root.getAttribute("data-theme") === "dark" ? "light" : "dark";
+      apply(next);
+      try { localStorage.setItem(KEY, next); } catch (e) {}
+    });
+    bar.appendChild(btn);
+    apply(root.getAttribute("data-theme") || "light");
+  }
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", mount);
+  } else { mount(); }
+})();
+</script>
+<script>
+/* 陌生人提醒条：每 3 秒拉 /api/notices；新提醒显示 10 秒；× 立即关。
+   lastId 每次都用响应 latest_id 纠偏（Controller 重启后 id 归零也不会卡住）。 */
+(function () {
+  var lastId = null;
+  var hideTimer = null;
+  var bar = document.getElementById("notice-bar");
+  var textEl = document.getElementById("notice-text");
+  var closeBtn = document.getElementById("notice-close");
+
+  function hideNotice() {
+    if (hideTimer) { clearTimeout(hideTimer); hideTimer = null; }
+    if (bar) bar.classList.remove("show");
+  }
+  function showNotice(text) {
+    if (!bar || !textEl) return;
+    textEl.textContent = text;
+    bar.classList.add("show");
+    if (hideTimer) clearTimeout(hideTimer);
+    hideTimer = setTimeout(hideNotice, 10000);
+  }
+  if (closeBtn) closeBtn.addEventListener("click", hideNotice);
+
+  function pollNotices() {
+    var url = "/api/notices" + (lastId === null ? "" : ("?after=" + encodeURIComponent(String(lastId))));
+    fetch(url, { cache: "no-store" }).then(function (r) {
+      if (!r.ok) return null;
+      return r.json();
+    }).then(function (data) {
+      if (!data || data.ok !== true) return;
+      var latest = Number(data.latest_id);
+      if (isFinite(latest) && latest >= 0) lastId = latest;
+      var list = Array.isArray(data.notices) ? data.notices : [];
+      if (!list.length) return;
+      var texts = [];
+      for (var i = 0; i < list.length; i++) {
+        var t = list[i] && list[i].text ? String(list[i].text) : "";
+        if (t.trim().length) texts.push(t);
+      }
+      if (texts.length) showNotice(texts.join(" ｜ "));
+    }).catch(function () { /* Controller 暂时不在就等下一轮 */ });
+  }
+  pollNotices();
+  setInterval(pollNotices, 3000);
+})();
+</script>
+
+</body>
+</html>

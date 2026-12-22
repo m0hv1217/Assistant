@@ -1,0 +1,1390 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>家庭助手 · 档案管理</title>
+<style>
+  :root{--bg:#0f1420;--card:#161d2b;--line:#26313f;--fg:#e6edf3;--dim:#93a1b1;
+        --accent:#5b8cff;--ok:#3fb950;--bad:#f85149;--warn:#d29922}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--fg);
+       font:14px/1.6 "Microsoft YaHei",system-ui,sans-serif}
+  header{display:flex;align-items:center;gap:16px;padding:14px 22px;
+         border-bottom:1px solid var(--line);position:sticky;top:0;
+         background:rgba(15,20,32,.92);backdrop-filter:blur(12px);z-index:9}
+  header h1{font-size:16px;margin:0;font-weight:600}
+  header a{color:var(--dim);text-decoration:none;font-size:13px}
+  header a:hover{color:var(--fg)}
+  main{display:grid;grid-template-columns:1fr 1fr;gap:18px;padding:18px 22px;align-items:start}
+  section{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px}
+  h2{font-size:14px;margin:0 0 12px;color:var(--fg);font-weight:600}
+  .hint{color:var(--dim);font-size:12px;margin:6px 0}
+  label{display:flex;align-items:center;justify-content:space-between;margin:8px 0}
+  label .name{color:var(--dim);font-size:13px;margin-right:10px}
+  input[type=text],select,input[type=number]{background:#0e1521;border:1px solid var(--line);
+        color:var(--fg);border-radius:8px;padding:6px 10px;min-width:180px;font-family:inherit}
+  button{background:#1d2736;color:var(--fg);border:1px solid var(--line);border-radius:8px;
+         padding:7px 14px;cursor:pointer;font-family:inherit;font-size:13px}
+  button:hover{border-color:var(--accent)}
+  button.primary{background:var(--accent);border-color:var(--accent);color:#fff}
+  button.danger{border-color:#5a2222;color:#ff9a94}
+  button:disabled{opacity:.5;cursor:not-allowed}
+  table{width:100%;border-collapse:collapse;font-size:13px}
+  th,td{text-align:left;padding:7px 8px;border-bottom:1px solid var(--line);white-space:nowrap}
+  th:nth-child(4),td:nth-child(4){max-width:190px;overflow:hidden;text-overflow:ellipsis}
+  th{color:var(--dim);font-weight:400;font-size:12px}
+  tr.sel{background:#1b2740}
+  .row{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:8px 0}
+  .badge{display:inline-block;padding:1px 7px;border-radius:20px;font-size:11px;
+         border:1px solid var(--line);color:var(--dim)}
+  .ok{color:var(--ok)}.bad{color:var(--bad)}.warn{color:var(--warn)}
+  .meter{height:6px;background:#0e1521;border-radius:6px;overflow:hidden;margin-top:6px}
+  .meter i{display:block;height:100%;background:var(--accent);width:0;transition:width .2s}
+  .rec{display:flex;gap:10px;align-items:center;margin:6px 0}
+  .dots{display:flex;gap:4px}
+  .dot{width:8px;height:8px;border-radius:50%;background:#2b3648}
+  .dot.on{background:var(--ok)}
+  #log{font-size:12px;color:var(--dim);white-space:pre-wrap;max-height:110px;overflow:auto}
+  /* 朗读文稿 */
+  .readcard{border:1px solid var(--line);border-radius:10px;background:#0e1521;
+            padding:10px 12px;margin:10px 0}
+  .readtext{font-size:19px;line-height:1.95;letter-spacing:.4px;color:#f2f7fc;margin:4px 0 2px}
+  .readtext.big{font-size:24px;line-height:2.05}
+  .chip{display:inline-block;background:#131b29;border:1px solid var(--line);
+        border-radius:20px;padding:3px 10px;font-size:12px;color:var(--dim);
+        cursor:pointer;user-select:none}
+  .chip:hover{border-color:var(--accent);color:var(--fg)}
+  .chip.on{background:#1b2740;border-color:var(--accent);color:var(--fg)}
+  .rcRow{display:flex;gap:8px;align-items:flex-start;padding:5px 6px;margin-top:4px;
+         border-radius:8px}
+  .rcRow.cur{background:#16233a}
+  .rcRow.done{opacity:.5}
+  .rcRow.done .rcTxt{text-decoration:line-through}
+  /* 头像 / 人脸 */
+  .avatar{width:76px;height:76px;border-radius:12px;object-fit:cover;
+          border:1px solid var(--line);background:#0b1220;display:block}
+  .avatar.ph{display:flex;align-items:center;justify-content:center;
+             color:var(--dim);font-size:11px;text-align:center;line-height:1.3}
+  .fcard{display:inline-block;width:112px;vertical-align:top;margin:0 10px 10px 0;
+         text-align:center}
+  .fcard img{width:104px;height:104px;object-fit:cover;border-radius:10px;
+             border:1px solid var(--line);background:#0b1220}
+  .fcard .fbadge{display:block;font-size:11px;margin:4px 0 2px}
+  .fcard .row{justify-content:center;gap:4px;margin:0}
+  .fcard button{padding:1px 6px;font-size:11px}
+  .avatarCell{display:flex;align-items:center;gap:8px}
+  .avatarCell img{width:22px;height:22px;border-radius:6px;object-fit:cover;
+                  border:1px solid var(--line)}
+  /* 详情里的字段：窄栏也不会挤成两行 */
+  .fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));
+          gap:8px;margin:0 0 8px}
+  .field{display:flex;flex-direction:column;gap:3px;margin:0}
+  .field>span{color:var(--dim);font-size:12px}
+  .field>input,.field>textarea{min-width:0;width:100%}
+  /* 摄像头浮层 */
+  #camWrap{position:fixed;inset:0;background:rgba(6,9,15,.82);display:none;
+           align-items:center;justify-content:center;z-index:99}
+  #camBox{background:var(--card);border:1px solid var(--line);border-radius:14px;
+          padding:14px;text-align:center;max-width:min(560px,92vw)}
+  #camVideo{width:min(480px,84vw);border-radius:10px;background:#000;display:block}
+  /* 人脸引导录制：圆里取景、四周压暗（像支付软件认脸） */
+  #gdWrap{position:fixed;inset:0;background:rgba(4,7,12,.93);display:none;
+          align-items:center;justify-content:center;z-index:100;
+          overflow:auto;padding:14px 10px}
+  #gdWrap.on{display:flex}
+  #gdBox{background:var(--card);border:1px solid var(--line);border-radius:14px;
+         padding:12px 14px 14px;max-width:min(520px,94vw);text-align:center;
+         position:relative;z-index:2;max-height:96vh;overflow:auto}
+  #gdStage{position:relative;width:min(330px,72vw);aspect-ratio:1/1;margin:8px auto 0}
+  #gdVideo{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;
+           background:#000;
+           -webkit-mask-image:radial-gradient(circle at 50% 50%,#000 0 74%,
+                                             rgba(0,0,0,.15) 75% 100%);
+           mask-image:radial-gradient(circle at 50% 50%,#000 0 74%,
+                                      rgba(0,0,0,.15) 75% 100%)}
+  #gdRing{position:absolute;inset:0;border-radius:50%;pointer-events:none;
+          border:2px solid rgba(120,200,255,.5)}
+  #gdProg{position:absolute;inset:0;border-radius:50%;opacity:.95;
+          background:conic-gradient(from -90deg,#48c2ff calc(var(--p,0) * 360deg),
+                                    rgba(255,255,255,.10) 0);
+          -webkit-mask:radial-gradient(closest-side,transparent calc(100% - 7px),
+                                       #000 calc(100% - 6px));
+          mask:radial-gradient(closest-side,transparent calc(100% - 7px),
+                               #000 calc(100% - 6px))}
+  #gdArrow{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);
+           font-size:66px;line-height:1;color:#fff;opacity:.15;
+           pointer-events:none;font-style:normal}
+  .gdDot{width:9px;height:9px;border-radius:50%;display:inline-block;
+         background:#26303f;border:1px solid var(--line)}
+  .gdDot.cur{background:#48c2ff;border-color:#48c2ff;transform:scale(1.3)}
+  .gdDot.done{background:#3ecf8e;border-color:#3ecf8e}
+  .gdDot.skip{background:#4a3f2a;border-color:#7a5f2f}
+  .gdThumb{position:relative;width:44px;height:44px;border-radius:8px;overflow:hidden;
+           border:1px solid var(--line);cursor:pointer;background:#000}
+  .gdThumb img{width:100%;height:100%;object-fit:cover;display:block}
+  .gdThumb span{position:absolute;left:0;right:0;bottom:0;font-size:9px;line-height:11px;
+                background:rgba(0,0,0,.62);color:#dfe8f5;text-align:center}
+  #gdEditor{display:none;margin:10px 0 0;padding:8px;border:1px dashed var(--line);
+            border-radius:10px;text-align:left}
+  #gdEditor .grow{display:grid;grid-template-columns:1fr 1.7fr auto auto;gap:6px;
+                  align-items:center;margin:0 0 6px}
+  #gdEditor input{min-width:0}
+  @media (max-width: 1040px){
+    main{grid-template-columns:1fr}
+  }
+</style>
+</head>
+<body>
+<header>
+  <h1>档案管理</h1>
+  <a href="/">← 回启动设置</a>
+  <span class="hint" id="stat"></span>
+</header>
+
+<main>
+  <!-- 左：名单 -->
+  <section>
+    <h2>已注册的人</h2>
+    <table id="tbl">
+      <thead><tr><th>名字</th><th>别名</th><th>关系</th><th>备注</th><th>声纹</th><th>最近出现</th><th></th></tr></thead>
+      <tbody></tbody>
+    </table>
+    <p class="hint" id="empty">还没有人注册。右边录 3 段话就能建档。</p>
+    <div class="row">
+      <button id="btnHealth">体检</button>
+      <button id="btnReload">刷新</button>
+      <button id="btnExport">导出管理表 CSV</button>
+      <button id="btnImport">导入 CSV</button>
+      <input id="csvFile" type="file" accept=".csv,text/csv" style="display:none">
+    </div>
+    <div id="log"></div>
+  </section>
+
+  <!-- 右：注册 / 详情 -->
+  <section>
+    <h2 id="formTitle">注册新的人</h2>
+    <label><span class="name">名字（必填）</span>
+      <input id="pName" type="text" placeholder="比如：妈妈"></label>
+    <label><span class="name">别名（逗号分隔）</span>
+      <input id="pAlias" type="text" placeholder="老妈, 妈"></label>
+    <label><span class="name">关系</span>
+      <input id="pRel" type="text" placeholder="家人 / 朋友 / 同事"></label>
+    <label style="align-items:flex-start"><span class="name">备注</span>
+      <textarea id="pNote" rows="2" placeholder="随便写：怕吵、常在哪、口头禅…"
+        style="background:#0e1521;border:1px solid var(--line);color:var(--fg);
+               border-radius:8px;padding:6px 10px;min-width:180px;font-family:inherit;
+               resize:vertical"></textarea></label>
+
+    <div class="readcard" id="readCard">
+      <div class="row" style="justify-content:space-between;margin:0 0 6px">
+        <div class="row" style="margin:0;gap:8px">
+          <span class="badge" id="rcCat">文稿</span>
+          <b id="rcTitle" style="font-weight:600">正在取朗读文稿…</b>
+        </div>
+        <div class="row" style="margin:0">
+          <button id="rcBig" title="字放大一点，站着念也看得清">A＋</button>
+          <button id="rcNext" title="换一条同类的">换一段</button>
+          <button id="rcCombo" class="primary" title="配三段不同的：古诗文 + 散文/口语 + 绕口令">配三段</button>
+        </div>
+      </div>
+      <div class="readtext" id="rcText">—</div>
+      <div class="hint" id="rcMeta" style="margin:2px 0 0"></div>
+      <div id="rcList"></div>
+      <div class="row" id="rcLangs" style="margin:8px 0 0"></div>
+      <div class="row" id="rcChips" style="margin:6px 0 0"></div>
+    </div>
+
+    <div class="row">
+      <button id="btnRec" class="primary">● 开始录音</button>
+      <span class="badge" id="recState">未录制</span>
+      <div class="dots" id="dots"><i class="dot"></i><i class="dot"></i><i class="dot"></i></div>
+    </div>
+    <div class="meter"><i id="lvl"></i></div>
+    <p class="hint">照着上面的文稿念，每段 3–6 秒（自然一点，不用刻意念得标准）。录完点「保存」；不合格会当场退回让你重录。</p>
+    <div class="row">
+      <button id="btnSave" class="primary" disabled>保存</button>
+      <button id="btnReset">清空</button>
+    </div>
+    <p class="hint" id="msg"></p>
+
+    <hr style="border:none;border-top:1px solid var(--line);margin:14px 0">
+    <h2>详情 / 操作</h2>
+    <div id="detail" class="hint">从左边点一个人看详情。</div>
+  </section>
+</main>
+
+<!-- 摄像头浮层：拍一张就关 -->
+<div id="camWrap">
+  <div id="camBox">
+    <div id="camTitle" style="margin-bottom:8px;font-size:13px">拍一张</div>
+    <video id="camVideo" autoplay playsinline muted></video>
+    <div class="row" style="justify-content:center;margin-top:10px">
+      <button id="camShot" class="primary">拍下</button>
+      <button id="camCancel">取消</button>
+    </div>
+    <p class="hint" id="camHint" style="margin:6px 0 0">正对镜头，别太暗；一张照片里只有一张脸最准。</p>
+  </div>
+</div>
+
+<!-- 人脸引导录制：圆里对位，按提示转一圈，每项倒数几秒自动拍一张 -->
+<div id="gdWrap">
+  <div id="gdBox">
+    <div class="row" style="justify-content:space-between;margin:0 0 4px">
+      <div class="row" style="margin:0;gap:8px">
+        <b id="gdTitle">引导录制</b>
+        <span class="badge" id="gdCount">— / —</span>
+      </div>
+      <div class="row" style="margin:0">
+        <button id="gdEdit" style="padding:2px 8px;font-size:12px">自定义角度</button>
+        <button id="gdClose" style="padding:2px 8px;font-size:12px">关闭</button>
+      </div>
+    </div>
+    <div id="gdStage">
+      <video id="gdVideo" autoplay playsinline muted></video>
+      <i id="gdArrow"></i>
+      <div id="gdRing"><i id="gdProg"></i></div>
+    </div>
+    <div id="gdNow" style="font-size:15px;margin:8px 0 0">准备中…</div>
+    <div class="hint" id="gdTip" style="margin:2px 0 0"></div>
+    <div class="row" id="gdDots" style="justify-content:center;gap:5px;margin:8px 0 0"></div>
+    <div class="row" id="gdStrip" style="justify-content:center;gap:5px;margin:8px 0 0;
+                                        flex-wrap:wrap"></div>
+    <div class="row" style="justify-content:center;margin:10px 0 0">
+      <button id="gdShot" class="primary">现在拍</button>
+      <button id="gdPause">暂停</button>
+      <button id="gdSkip">跳过这个</button>
+      <button id="gdMissing">补拍缺的</button>
+      <button id="gdSave" class="primary" disabled>完成保存</button>
+    </div>
+    <div class="hint" id="gdMsg" style="margin:6px 0 0">把脸放进圆圈里，跟着提示慢慢转头。</div>
+    <div id="gdEditor">
+      <div class="hint" style="margin:0 0 6px">自己加要录的角度/部位（比如「戴眼镜正面」）。
+        名字会作为照片的标签存进档案，<b>标签只做备注，不影响认人</b>。</div>
+      <div id="gdRows"></div>
+      <div class="row">
+        <button id="gdAddRow" style="padding:2px 8px;font-size:12px">＋ 加一项</button>
+        <button id="gdSaveGuide" class="primary"
+                style="padding:2px 8px;font-size:12px">保存这张表</button>
+        <button id="gdResetGuide" style="padding:2px 8px;font-size:12px">恢复默认</button>
+        <span class="hint" id="gdEditMsg" style="margin:0"></span>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const log = (s) => { $("log").textContent = s + "\n" + $("log").textContent; };
+let AUDIO = [];              // 本轮录到的 3 段
+let current = null;          // 当前选中的人
+let rec = null, stream = null, ctx = null, node = null, buf = [];
+let timer = null, tick = null;
+
+function statLine(p) {
+  $("stat").textContent = p && p.length ? `共 ${p.length} 人` : "空";
+}
+
+async function loadList() {
+  const r = await (await fetch("/api/profiles")).json();
+  const tb = $("tbl").querySelector("tbody");
+  tb.innerHTML = "";
+  const people = r.profiles || [];
+  statLine(people);
+  $("empty").style.display = people.length ? "none" : "block";
+  people.forEach((p) => {
+    const tr = document.createElement("tr");
+    const av = p.avatar
+      ? `<img src="/api/profiles/${p.id}/asset?path=${encodeURIComponent(p.avatar)}"
+              onerror="this.style.visibility='hidden'">`
+      : "";
+    tr.innerHTML = `<td><div class="avatarCell">${av}<span>${p.display_name}${
+        p.enabled ? "" : " <span class='badge'>停用</span>"}</span></div></td>
+      <td>${(p.aliases || []).join("、")}</td>
+      <td>${p.relation || ""}</td>
+      <td title="${(p.note || "").replace(/"/g, "&quot;")}">${(p.note || "").slice(0, 18)}</td>
+      <td>${p.voice_n}</td>
+      <td>${p.last_seen || "—"}</td>
+      <td><button data-id="${p.id}">查看</button></td>`;
+    tr.querySelector("button").onclick = () => showDetail(p.id);
+    if (current && current.id === p.id) tr.classList.add("sel");
+    tb.appendChild(tr);
+  });
+}
+
+async function showDetail(id) {
+  const r = await (await fetch("/api/profiles/" + id)).json();
+  if (!r.ok) { log("读详情失败：" + r.error); return; }
+  current = r.profile;
+  loadList();
+  const p = r.profile;
+  const samples = (p.voice_samples || []).map((s) =>
+    `<li>#${s.id} · ${s.dur_sec}s · SNR ${s.snr_db}dB · ${s.created_at}
+       <button data-sid="${s.id}" class="danger" style="padding:2px 8px;font-size:12px">删</button></li>`
+  ).join("") || "<li class='hint'>还没有声纹样本</li>";
+  $("detail").innerHTML = `
+    <div class="row"><b>${p.display_name}</b>
+      <span class="badge">id ${p.id}</span>
+      <span class="badge">${p.relation || "未填关系"}</span></div>
+    <div class="row">
+      <input id="dName" type="text" value="${p.display_name}">
+      <button id="btnRename">改名</button>
+      <button id="btnToggle">${p.enabled ? "停用" : "启用"}</button>
+      <button id="btnDel" class="danger">删除这个人</button>
+    </div>
+    <div class="row" style="align-items:flex-start">
+      <span class="hint" style="margin:6px 8px 0 0">备注</span>
+      <textarea id="dNote" rows="2" style="flex:1;background:#0e1521;border:1px solid var(--line);
+        color:var(--fg);border-radius:8px;padding:6px 10px;font-family:inherit;resize:vertical"
+        >${p.note || ""}</textarea>
+      <button id="btnSaveNote">存备注</button>
+    </div>
+    <ul style="padding-left:18px;margin:8px 0">${samples}</ul>
+    <div class="row"><button id="btnAdd">录一段补进来</button></div>`;
+  $("detail").querySelectorAll("[data-sid]").forEach((b) => {
+    b.onclick = async () => {
+      await fetch(`/api/profiles/${id}/samples/${b.dataset.sid}`, { method: "DELETE" });
+      log("已删样本 #" + b.dataset.sid);
+      showDetail(id);
+    };
+  });
+  $("btnRename").onclick = async () => {
+    const name = $("dName").value.trim();
+    const rr = await (await fetch(`/api/profiles/${id}`, {
+      method: "PATCH", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ display_name: name }) })).json();
+    log(rr.ok ? `改名成功：${name}（id 不变，以前认过的记录还在）` : ("改名失败：" + rr.error));
+    showDetail(id);
+  };
+  $("btnSaveNote").onclick = async () => {
+    const note = $("dNote").value.trim();
+    const rr = await (await fetch(`/api/profiles/${id}`, {
+      method: "PATCH", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ note }) })).json();
+    log(rr.ok ? `备注已存（${note.length} 字）` : ("存备注失败：" + rr.error));
+    loadList();
+  };
+  $("btnToggle").onclick = async () => {
+    await fetch(`/api/profiles/${id}`, {
+      method: "PATCH", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ enabled: !p.enabled }) });
+    showDetail(id);
+  };
+  $("btnDel").onclick = async () => {
+    if (!confirm(`确定删除「${p.display_name}」？样本文件会一起删掉。`)) return;
+    await fetch(`/api/profiles/${id}`, { method: "DELETE" });
+    log("已删除 " + p.display_name);
+    current = null; $("detail").textContent = "从左边点一个人看详情。";
+    loadList();
+  };
+  $("btnAdd").onclick = () => startRec(true);
+}
+
+/* ---------------- 朗读文稿（注册声纹照着念，别每次都念同一句） ---------------- */
+let SCRIPT = { langs: [], cats: [], items: [], lang: "zh", cat: "", cur: null, combo: [], note: "" };
+
+async function loadScripts() {
+  try {
+    const r = await (await fetch("/api/read-scripts")).json();
+    if (!r.ok) throw new Error(r.error || "接口出错");
+    SCRIPT.langs = r.langs || [];
+    SCRIPT.cats = r.cats || [];
+    SCRIPT.items = r.items || [];
+    SCRIPT.note = r.combo_note || "";
+  } catch (e) {
+    $("rcText").textContent = "取不到朗读文稿（" + e.message + "），直接念手边的东西也行。";
+    return;
+  }
+  renderLangs();
+  renderChips();
+  pickScript();
+}
+
+function renderLangs() {
+  const box = $("rcLangs");
+  box.innerHTML = "";
+  (SCRIPT.langs.length ? SCRIPT.langs : [{ id: "zh", name: "中文" }]).forEach((L) => {
+    const n = SCRIPT.items.filter((it) => it.lang === L.id).length;
+    const b = document.createElement("span");
+    b.className = "chip" + (SCRIPT.lang === L.id ? " on" : "");
+    b.textContent = `${L.name} ${n}`;
+    b.onclick = () => {
+      if (SCRIPT.lang === L.id) return;
+      SCRIPT.lang = L.id;
+      SCRIPT.cat = ""; SCRIPT.combo = []; SCRIPT.cur = null;
+      renderLangs(); renderChips(); pickScript();
+    };
+    box.appendChild(b);
+  });
+}
+
+function renderChips() {
+  const box = $("rcChips");
+  box.innerHTML = "";
+  const mine = SCRIPT.cats.filter((c) => (c.lang || "zh") === SCRIPT.lang);
+  [{ id: "", name: "全部" }].concat(mine).forEach((c) => {
+    const b = document.createElement("span");
+    b.className = "chip" + (SCRIPT.cat === c.id ? " on" : "");
+    b.textContent = c.name;
+    b.onclick = () => { SCRIPT.cat = c.id; renderChips(); pickScript(); };
+    box.appendChild(b);
+  });
+}
+
+function scriptPool() {
+  return SCRIPT.items.filter((it) => it.lang === SCRIPT.lang
+    && (!SCRIPT.cat || it.cat === SCRIPT.cat));
+}
+
+function pickScript() {
+  const p = scriptPool();
+  if (!p.length) { $("rcText").textContent = "这一类暂时没有文稿。"; return; }
+  let i = Math.floor(Math.random() * p.length);
+  if (p.length > 1 && SCRIPT.cur && p[i].id === SCRIPT.cur.id) i = (i + 1) % p.length;
+  SCRIPT.combo = [];
+  SCRIPT.cur = p[i];
+  renderScript();
+}
+
+/* 现在该念哪一段：没配三段就念当前那条；配了就按已录段数往后走 */
+function comboItem() {
+  if (!SCRIPT.combo.length) return SCRIPT.cur;
+  return SCRIPT.combo[Math.min(AUDIO.length, SCRIPT.combo.length - 1)];
+}
+
+function renderScript() {
+  const it = comboItem();
+  if (!it) return;
+  const done = AUDIO.length;
+  if (SCRIPT.combo.length) {
+    $("rcCat").textContent = done >= SCRIPT.combo.length
+      ? "三段已录完 · 点「保存」" : `第 ${done + 1} 段 / 共 ${SCRIPT.combo.length}`;
+  } else {
+    $("rcCat").textContent = it.cat_name;
+  }
+  $("rcTitle").textContent = it.title + (it.author ? " · " + it.author : "");
+  $("rcText").textContent = it.text;
+  $("rcMeta").textContent =
+    `${it.chars} ${it.unit} · 约 ${it.sec} 秒（按每秒 ${it.rate} ${it.unit}估，不是实测）· ${it.tips}`;
+  const box = $("rcList");
+  if (!SCRIPT.combo.length) { box.innerHTML = ""; return; }
+  box.innerHTML = SCRIPT.combo.map((s, i) => `
+    <div class="rcRow ${i === done ? "cur" : ""} ${i < done ? "done" : ""}">
+      <span class="badge">${i + 1}</span>
+      <div><b style="font-weight:600">${esc(s.title)}</b>
+        <div class="rcTxt hint" style="margin:0">${esc(s.text)}</div></div>
+    </div>`).join("");
+}
+
+$("rcNext").onclick = () => {
+  if (SCRIPT.combo.length) {
+    const idx = Math.min(AUDIO.length, SCRIPT.combo.length - 1);
+    const cur = SCRIPT.combo[idx];
+    const p = SCRIPT.items.filter((s) => s.cat === cur.cat && s.id !== cur.id);
+    if (p.length) SCRIPT.combo[idx] = p[Math.floor(Math.random() * p.length)];
+    renderScript();
+    return;
+  }
+  pickScript();
+};
+
+$("rcCombo").onclick = async () => {
+  $("rcCombo").disabled = true;
+  try {
+    const r = await (await fetch("/api/read-scripts-combo?lang=" +
+      encodeURIComponent(SCRIPT.lang))).json();
+    if (!r.ok) throw new Error(r.error || "接口出错");
+    SCRIPT.combo = r.items || [];
+    if (r.combo_note) log(r.combo_note);
+    renderScript();
+  } catch (e) {
+    log("配三段失败：" + e.message);
+  } finally {
+    $("rcCombo").disabled = false;
+  }
+};
+
+$("rcBig").onclick = () => {
+  const big = $("rcText").classList.toggle("big");
+  $("rcBig").textContent = big ? "A－" : "A＋";
+};
+
+/* ---------------- 录音（Web Audio 直接拿 PCM） ---------------- */
+async function startRec(appendMode) {
+  if (rec) { stopRec(); return; }
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({
+      audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true } });
+  } catch (e) {
+    log("拿不到麦克风：" + e.name);
+    return;
+  }
+  ctx = new AudioContext();
+  const src = ctx.createMediaStreamSource(stream);
+  node = ctx.createScriptProcessor(4096, 1, 1);
+  buf = [];
+  node.onaudioprocess = (ev) => {
+    const d = ev.inputBuffer.getChannelData(0);
+    buf.push(new Float32Array(d));
+    let peak = 0;
+    for (let i = 0; i < d.length; i += 32) peak = Math.max(peak, Math.abs(d[i]));
+    $("lvl").style.width = Math.min(100, peak * 220) + "%";
+  };
+  src.connect(node); node.connect(ctx.destination);
+  rec = { sr: ctx.sampleRate, append: !!appendMode, t0: Date.now() };
+  $("btnRec").textContent = "■ 停止录音";
+  $("recState").textContent = "录音中…（3–6 秒）";
+  $("recState").className = "badge warn";
+  tick = setInterval(() => {
+    if (!rec) return;
+    const el = (Date.now() - rec.t0) / 1000;
+    $("recState").textContent = `录音中 ${el.toFixed(1)}s（理想 3–6s）`;
+    $("recState").className = "badge " + (el >= 3 && el <= 6 ? "ok" : (el > 6.5 ? "warn" : ""));
+  }, 100);
+  timer = setTimeout(() => stopRec(), 12000);   // 最长 12 秒自动停（够念完一段短的）
+}
+
+function stopRec() {
+  if (!rec) return;
+  clearTimeout(timer);
+  clearInterval(tick); tick = null;
+  try { node.disconnect(); stream.getTracks().forEach((t) => t.stop()); ctx.close(); } catch (e) {}
+  const total = buf.reduce((a, b) => a + b.length, 0);
+  const pcm = new Float32Array(total);
+  let o = 0;
+  buf.forEach((b) => { pcm.set(b, o); o += b.length; });
+  const sec = total / rec.sr;
+  const appendMode = rec.append;
+  rec = null;
+  $("btnRec").textContent = "● 开始录音";
+  $("lvl").style.width = "0%";
+  if (sec < 2.0) {
+    $("recState").textContent = `只有 ${sec.toFixed(1)} 秒，太短（至少 2 秒）`;
+    $("recState").className = "badge bad";
+    return;
+  }
+  if (appendMode && current) {
+    uploadSample(current.id, pcm, 48000).then(() => showDetail(current.id));
+    return;
+  }
+  AUDIO.push({ pcm, sr: rec_sr_guard(pcm.length, sec) });
+  $("recState").textContent = `已录 ${AUDIO.length} 段`;
+  $("recState").className = "badge ok";
+  document.querySelectorAll("#dots .dot").forEach((d, i) => {
+    d.classList.toggle("on", i < AUDIO.length);
+  });
+  $("btnSave").disabled = AUDIO.length === 0;
+  $("msg").textContent = "";
+  renderScript();               // 配了三段就自动跳到下一段
+}
+
+/* 录音统一按 48k 报给后端（后端会自己重采样到 16k） */
+function rec_sr_guard(_n, _sec) { return 48000; }
+
+function b64(f32) {
+  const bytes = new Uint8Array(f32.buffer, f32.byteOffset, f32.byteLength);
+  let s = "";
+  for (let i = 0; i < bytes.length; i += 0x8000) {
+    s += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+  }
+  return btoa(s);
+}
+
+async function uploadSample(pid, pcm, sr) {
+  const r = await (await fetch(`/api/profiles/${pid}/samples`, {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ pcm_b64: b64(pcm), sample_rate: sr, device: "浏览器麦克风" })
+  })).json();
+  $("msg").textContent = r.ok
+    ? `已加一段（${r.sample.quality.dur_sec}s，SNR ${r.sample.quality.snr_db}dB）`
+    : "被退回：" + r.error;
+  $("msg").className = "hint " + (r.ok ? "ok" : "bad");
+  return r;
+}
+
+/* ---------------- 保存新的人 ---------------- */
+$("btnSave").onclick = async () => {
+  const name = $("pName").value.trim();
+  if (!name) { $("msg").textContent = "先填名字"; return; }
+  if (!AUDIO.length) { $("msg").textContent = "先录至少一段"; return; }
+  // 查重
+  const chk = await (await fetch("/api/profiles/check", {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ pcm_b64: b64(AUDIO[0].pcm), sample_rate: AUDIO[0].sr })
+  })).json();
+  if (chk.duplicate) {
+    const yes = confirm(`这段声音和「${chk.name}」很像（${chk.sim}）。是同一个人吗？\n` +
+                        `点「确定」= 把样本并进 TA；点「取消」= 仍然新建一个人`);
+    if (yes) {
+      for (const a of AUDIO) await uploadSample(chk.person_id, a.pcm, a.sr);
+      log(`样本已并进「${chk.name}」`);
+      showDetail(chk.person_id);
+      return;
+    }
+  }
+  const body = { display_name: name,
+                 aliases: $("pAlias").value.split(/[,，、]/).map((s) => s.trim()).filter(Boolean),
+                 relation: $("pRel").value.trim(),
+                 note: $("pNote").value.trim() };
+  const r = await (await fetch("/api/profiles", {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body) })).json();
+  if (!r.ok) { $("msg").textContent = "建不了：" + r.error; return; }
+  const pid = r.profile.id;
+  let ok = 0;
+  for (const a of AUDIO) {
+    const rr = await uploadSample(pid, a.pcm, a.sr);
+    if (rr.ok) ok += 1;
+  }
+  log(`建好「${name}」id=${pid}，收了 ${ok}/${AUDIO.length} 段`);
+  $("pName").value = ""; $("pAlias").value = ""; $("pRel").value = ""; $("pNote").value = "";
+  AUDIO = []; $("btnSave").disabled = true;
+  document.querySelectorAll("#dots .dot").forEach((d) => d.classList.remove("on"));
+  $("recState").textContent = "未录制"; $("recState").className = "badge";
+  renderScript();
+  loadList(); showDetail(pid);
+};
+
+$("btnRec").onclick = () => startRec(false);
+$("btnReset").onclick = () => {
+  AUDIO = []; $("btnSave").disabled = true;
+  document.querySelectorAll("#dots .dot").forEach((d) => d.classList.remove("on"));
+  $("recState").textContent = "未录制"; $("recState").className = "badge";
+  $("msg").textContent = "";
+  renderScript();
+};
+$("btnReload").onclick = loadList;
+
+/* ---------------- CSV 管理表 ---------------- */
+$("btnExport").onclick = () => { window.location.href = "/api/profiles-export.csv"; };
+
+$("btnImport").onclick = () => $("csvFile").click();
+$("csvFile").onchange = async (ev) => {
+  const f = ev.target.files && ev.target.files[0];
+  if (!f) return;
+  const text = await f.text();
+  const r = await (await fetch("/api/profiles-import.csv", {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ csv_text: text }) })).json();
+  if (!r.ok) { log("导入失败：" + r.error); return; }
+  log(`导入完成：新建 ${r.created}、更新 ${r.updated}、` +
+      `导入声纹 ${r.samples} 段、照片 ${r.images} 张、跳过 ${r.skipped}` +
+      (r.errors && r.errors.length ? "\n问题：\n" + r.errors.slice(0, 6).join("\n") : ""));
+  ev.target.value = "";
+  loadList();
+};
+$("btnHealth").onclick = async () => {
+  const h = await (await fetch("/api/profiles-health")).json();
+  log(`体检：${h.profiles} 人 / ${h.samples} 段样本 / ${h.issues.length} 条提醒\n` +
+      (h.issues || []).slice(0, 8).map((i) => " · " + i.msg).join("\n"));
+};
+
+loadList();
+
+/* 支持 /profile?id=12 直接打开某人的管理面板（方便分享链接） */
+const _pid = new URLSearchParams(location.search).get("id");
+if (_pid && /^\d+$/.test(_pid)) setTimeout(() => showDetail(Number(_pid)), 300);
+
+/* ============================================================
+   档案管理：详情面板（覆盖上面的 showDetail，所有操作都在这里）
+   ============================================================ */
+const esc = (s) => String(s == null ? "" : s)
+  .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/"/g, "&quot;");
+
+async function showDetail(id) {
+  const r = await (await fetch("/api/profiles/" + id)).json();
+  if (!r.ok) { log("读详情失败：" + r.error); return; }
+  const p = r.profile;
+  current = p;
+  loadList();
+
+  const voiceRows = (p.voice_samples || []).map((s) => `
+    <div class="row" style="margin:2px 0">
+      <span class="badge">声纹 #${s.id}</span>
+      <span class="hint" style="margin:0">${s.dur_sec}s · SNR ${s.snr_db}dB · ${s.device || "—"} · ${s.created_at}</span>
+      <button data-kind="voice" data-sid="${s.id}" class="danger"
+              style="padding:2px 8px;font-size:12px">删</button>
+    </div>`).join("") || `<div class="hint">还没有声纹样本</div>`;
+
+  const faceCards = (p.face_samples || []).map((f) => {
+    const ok = !!f.emb_path;
+    const st = ok ? `<span class="fbadge ok">已提取 ${f.quality || "—"}</span>`
+                  : `<span class="fbadge warn">没向量 · 认不出</span>`;
+    const lab = f.label
+      ? `<span class="badge" style="font-size:10px;display:block;margin:0 0 2px"
+               title="录入时的角度/部位，只做备注">${esc(f.label)}</span>` : "";
+    return `
+    <div class="fcard">
+      <img src="/api/profiles/${p.id}/asset?path=${encodeURIComponent(f.img_path)}"
+           onerror="this.style.display='none'">
+      ${st}${lab}
+      <div class="row">
+        <button data-act="avatar" data-sid="${f.id}">当头像</button>
+        ${ok ? "" : `<button data-act="extract" data-sid="${f.id}">重新提脸</button>`}
+        <button data-act="delface" data-sid="${f.id}" class="danger">删</button>
+      </div>
+    </div>`;
+  }).join("") || `<div class="hint">还没有人脸照片。点下面「📷 拍照」或「＋ 上传照片」；
+      认不出脸（图标、卡通）的图请走「上传头像」，别放到这里。</div>`;
+
+  const avatarBox = p.avatar
+    ? `<img class="avatar" src="/api/profiles/${p.id}/asset?path=${encodeURIComponent(p.avatar)}"
+            onerror="this.style.visibility='hidden'">`
+    : `<div class="avatar ph">未设头像</div>`;
+
+  $("detail").innerHTML = `
+    <div class="row" style="align-items:flex-start;gap:14px;margin:0 0 8px">
+      <div style="text-align:center">
+        ${avatarBox}
+        <div class="row" style="justify-content:center;gap:6px;margin:5px 0 0">
+          <button id="btnAvatar" style="padding:2px 8px;font-size:12px">上传头像</button>
+          ${p.avatar ? `<button id="btnAvatarClear" class="danger"
+            style="padding:2px 8px;font-size:12px">清除</button>` : ""}
+        </div>
+        <input id="avatarFile" type="file" accept="image/*" style="display:none">
+      </div>
+      <div style="flex:1;min-width:0">
+        <div class="row" style="margin:0"><b style="font-size:15px">${esc(p.display_name)}</b>
+          <span class="badge">编号 ${p.id}</span>
+          <span class="badge">${p.enabled ? "启用中" : "已停用"}</span>
+          <span class="badge">最近出现 ${p.last_seen || "—"}</span></div>
+        <div class="hint" style="margin:5px 0 0">头像只是门面：图标、卡通、风景都行，<b>不参与识别</b>。
+          要让人认得出，请用下面的「人脸」。</div>
+      </div>
+    </div>
+
+    <div class="fields">
+      <label class="field"><span>名字</span>
+        <input id="dName" type="text" value="${esc(p.display_name)}"></label>
+      <label class="field"><span>别名（用、分隔）</span>
+        <input id="dAlias" type="text" value="${esc((p.aliases || []).join("、"))}"
+               placeholder="老妈、妈"></label>
+      <label class="field"><span>关系</span>
+        <input id="dRel" type="text" value="${esc(p.relation)}" placeholder="家人 / 朋友"></label>
+    </div>
+    <label class="field" style="margin-bottom:8px"><span>备注</span>
+      <textarea id="dNote" rows="2" style="background:#0e1521;border:1px solid var(--line);
+        color:var(--fg);border-radius:8px;padding:6px 10px;font-family:inherit;
+        resize:vertical">${esc(p.note)}</textarea></label>
+    <div class="row">
+      <button id="btnSaveAll" class="primary">保存修改</button>
+      <button id="btnToggle">${p.enabled ? "停用" : "启用"}</button>
+      <button id="btnDel" class="danger">删除这个人</button>
+    </div>
+
+    <h2 style="margin-top:14px">声纹（${(p.voice_samples || []).length} 段）</h2>
+    ${voiceRows}
+    <div class="row"><button id="btnAdd">● 录一段补进来</button>
+      <span class="hint" style="margin:0">同一人 3 段以上更稳</span></div>
+
+    <h2 style="margin-top:14px">人脸（识别用 · ${(p.face_samples || []).length} 张）</h2>
+    <div class="hint" id="faceStatus" style="margin:0 0 6px">人脸模型状态：查询中…</div>
+    <div>${faceCards}</div>
+    <div class="row">
+      <button id="btnGuide" class="primary">🎬 引导录制（多角度）</button>
+      <button id="btnCamera">📷 拍一张</button>
+      <button id="btnFace">＋ 上传照片</button>
+      <button id="btnFaceTest">拿一张照片试认出谁</button>
+      <input id="faceFile" type="file" accept="image/*" style="display:none">
+      <input id="faceTestFile" type="file" accept="image/*" style="display:none">
+    </div>`;
+
+  // 人脸模型状态（顺带在后台把它加载起来）
+  fetch("/api/face-status?warm=1").then((r) => r.json()).then((s) => {
+    const el = $("faceStatus");
+    if (!el) return;
+    if (s.ready) {
+      el.textContent = `人脸模型：${s.model} 已就绪（加载用了 ${s.load_sec}s）。同一人 2–3 张不同角度更稳。`;
+      el.className = "hint ok";
+    } else if (s.loading) {
+      el.textContent = "人脸模型正在后台加载，第一次要十几秒；好了会自己变绿，稍等一下再传照片。";
+      el.className = "hint warn";
+      setTimeout(() => showDetail(id), 6000);
+    } else if (s.error) {
+      el.textContent = "人脸模型加载失败：" + s.error;
+      el.className = "hint bad";
+    } else {
+      el.textContent = "人脸模型还没加载（第一次点上传/拍照大概要等十几秒）。";
+      el.className = "hint";
+    }
+  }).catch(() => {});
+
+
+  // 删声纹（人脸卡片走下面的 data-act）
+  $("detail").querySelectorAll("[data-kind]").forEach((b) => {
+    b.onclick = async () => {
+      await fetch(`/api/profiles/${id}/samples/${b.dataset.sid}?kind=${b.dataset.kind}`,
+                  { method: "DELETE" });
+      log("已删一段声纹");
+      showDetail(id);
+    };
+  });
+
+  // 人脸卡片上的三个小按钮
+  $("detail").querySelectorAll("[data-act]").forEach((b) => {
+    b.onclick = async () => {
+      const sid = b.dataset.sid, act = b.dataset.act;
+      if (act === "delface") {
+        if (!confirm("删掉这张照片（连同它的人脸向量）？")) return;
+        await fetch(`/api/profiles/${id}/samples/${sid}?kind=face`, { method: "DELETE" });
+        log("已删一张人脸照片");
+      } else if (act === "extract") {
+        b.disabled = true; b.textContent = "提取中…";
+        const r = await (await fetch(`/api/profiles/${id}/faces/${sid}/extract`,
+                                     { method: "POST" })).json();
+        log(r.ok ? `补抽成功（人脸质量 ${r.face.quality}）` : ("补抽失败：" + r.error));
+      } else if (act === "avatar") {
+        const r = await (await fetch(`/api/profiles/${id}/faces/${sid}/avatar`,
+                                     { method: "POST" })).json();
+        log(r.ok ? "已把这张设成头像（头像不参与识别）" : ("设头像失败：" + r.error));
+      }
+      showDetail(id);
+    };
+  });
+
+  // 一次改完所有文字字段
+  $("btnSaveAll").onclick = async () => {
+    const body = {
+      display_name: $("dName").value.trim(),
+      aliases: $("dAlias").value.split(/[,，、]/).map((s) => s.trim()).filter(Boolean),
+      relation: $("dRel").value.trim(),
+      note: $("dNote").value.trim(),
+    };
+    const rr = await (await fetch(`/api/profiles/${id}`, {
+      method: "PATCH", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body) })).json();
+    log(rr.ok ? "已保存（编号不变，以前认过的都还在）" : ("保存失败：" + rr.error));
+    showDetail(id);
+  };
+
+  $("btnToggle").onclick = async () => {
+    await fetch(`/api/profiles/${id}`, {
+      method: "PATCH", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ enabled: !p.enabled }) });
+    log(p.enabled ? "已停用（不再参与识别）" : "已启用");
+    showDetail(id);
+  };
+
+  $("btnDel").onclick = async () => {
+    if (!confirm(`确定删除「${p.display_name}」？声纹和照片文件会一起删掉。`)) return;
+    await fetch(`/api/profiles/${id}`, { method: "DELETE" });
+    log("已删除 " + p.display_name);
+    current = null;
+    $("detail").innerHTML = "从左边点一个人看详情。";
+    loadList();
+  };
+
+  $("btnAdd").onclick = () => {
+    const t = comboItem();
+    if (t) log("念这一段：" + t.text);
+    startRec(true);
+  };
+
+  $("btnFace").onclick = () => $("faceFile").click();
+  $("faceFile").onchange = async (ev) => {
+    const f = ev.target.files && ev.target.files[0];
+    if (!f) return;
+    const dataUrl = await readFileAsDataURL(f);
+    ev.target.value = "";
+    log("正在认脸…（第一次要等模型加载，十几秒）");
+    const r = await postFace(id, dataUrl, f.name);
+    if (r.ok) showDetail(id);
+  };
+
+  // 引导录制：圆里对位，按提示把各个角度录一圈
+  $("btnGuide").onclick = () => openGuide();
+
+  // 拍照
+  $("btnCamera").onclick = () => openCamera((dataUrl) => {
+    log("正在认脸…（第一次要等模型加载，十几秒）");
+    postFace(id, dataUrl, "camera.jpg").then((r) => { if (r.ok) showDetail(id); });
+  });
+
+  // 拿一张照片试认出谁（不动库）
+  $("btnFaceTest").onclick = () => $("faceTestFile").click();
+  $("faceTestFile").onchange = async (ev) => {
+    const f = ev.target.files && ev.target.files[0];
+    if (!f) return;
+    const dataUrl = await readFileAsDataURL(f);
+    ev.target.value = "";
+    log("比对中…");
+    const r = await (await fetch("/api/profiles-face-test", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ img_b64: dataUrl, filename: f.name }) })).json();
+    if (!r.ok) { log("比对不了：" + r.error); return; }
+    log(r.matched
+      ? `认出来了：${r.name}（相似度 ${r.sim}）`
+      : `认不出：最像的是 ${r.name || "库里还没人"}（${r.sim}，低于 0.45 按认不出算）`);
+  };
+
+  // 头像（任何图片都收，不进人脸库）
+  $("btnAvatar").onclick = () => $("avatarFile").click();
+  $("avatarFile").onchange = async (ev) => {
+    const f = ev.target.files && ev.target.files[0];
+    if (!f) return;
+    const dataUrl = await readFileAsDataURL(f);
+    ev.target.value = "";
+    const r = await (await fetch(`/api/profiles/${id}/avatar`, {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ img_b64: dataUrl, filename: f.name }) })).json();
+    log(r.ok ? "头像已更新（只是门面，不参与识别）" : ("头像没存上：" + r.error));
+    showDetail(id);
+  };
+  if ($("btnAvatarClear")) {
+    $("btnAvatarClear").onclick = async () => {
+      await fetch(`/api/profiles/${id}/avatar`, { method: "DELETE" });
+      log("头像已清除");
+      showDetail(id);
+    };
+  }
+}
+
+/* ---------------- 图片读取 / 上传 / 摄像头 ---------------- */
+function readFileAsDataURL(f) {
+  return new Promise((res) => {
+    const fr = new FileReader();
+    fr.onload = () => res(String(fr.result || ""));
+    fr.readAsDataURL(f);
+  });
+}
+
+async function postFace(pid, dataUrl, filename, label) {
+  try {
+    const r = await (await fetch(`/api/profiles/${pid}/faces`, {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ img_b64: dataUrl, filename: filename || "camera.jpg",
+                             label: label || "" }) })).json();
+    if (r.ok) {
+      log(`人脸已存进档案（检出 ${r.face.faces} 张脸，质量 ${r.face.quality}` +
+          `${r.face.label ? "，" + r.face.label : ""}）` +
+          (r.hint ? " · " + r.hint : ""));
+    } else {
+      log(`没能录入${label ? "（" + label + "）" : ""}：` + r.error);
+    }
+    return r;
+  } catch (e) {
+    log("上传失败：" + e.message);
+    return { ok: false, error: e.message };
+  }
+}
+
+let CAM = null;
+
+async function openCamera(onShot) {
+  closeCamera();
+  const v = $("camVideo");
+  try {
+    const st = await navigator.mediaDevices.getUserMedia({
+      video: { width: { ideal: 640 }, height: { ideal: 480 } }, audio: false });
+    v.srcObject = st;
+    await v.play();
+    CAM = { stream: st, onShot };
+    $("camWrap").style.display = "flex";
+  } catch (e) {
+    log("打不开摄像头：" + (e.name || e.message) + "（可以改用「＋ 上传照片」）");
+  }
+}
+
+function closeCamera() {
+  if (CAM && CAM.stream) CAM.stream.getTracks().forEach((t) => t.stop());
+  const v = $("camVideo");
+  if (v) v.srcObject = null;
+  CAM = null;
+  $("camWrap").style.display = "none";
+}
+
+function grabShot() {
+  const v = $("camVideo");
+  const w = v.videoWidth || 640, h = v.videoHeight || 480;
+  const c = document.createElement("canvas");
+  c.width = w; c.height = h;
+  c.getContext("2d").drawImage(v, 0, 0, w, h);
+  return c.toDataURL("image/jpeg", 0.92);
+}
+
+$("camShot").onclick = () => {
+  if (!CAM) return;
+  const shot = grabShot();
+  const cb = CAM.onShot;
+  closeCamera();
+  if (cb) cb(shot);
+};
+$("camCancel").onclick = closeCamera;
+
+/* ============================================================
+   人脸引导录制：圆里对位 + 按提示转一圈，每项倒数几秒自动拍
+   角度表在 config/face_guide.json（页面也能改，改完立刻生效）
+   ============================================================ */
+const GD = {
+  on: false, stream: null, items: [], defaults: [], idx: 0, shots: [],
+  skipped: new Set(), paused: false, timer: null, deadline: 0, span: 3000,
+  seq: 0, saving: false,
+};
+
+function gdMsg(s) { const el = $("gdMsg"); if (el) el.textContent = s; }
+function gdEditMsg(s) { const el = $("gdEditMsg"); if (el) el.textContent = s; }
+function gdShow(on) { const w = $("gdWrap"); if (w) w.classList.toggle("on", !!on); }
+function gdShotOf(key) { return GD.shots.find((s) => s.key === key) || null; }
+
+function gdDots() {
+  const box = $("gdDots");
+  if (!box) return;
+  box.innerHTML = GD.items.map((it, i) => {
+    let cls = "gdDot";
+    if (gdShotOf(it.key)) cls += " done";
+    else if (GD.skipped.has(it.key)) cls += " skip";
+    else if (i === GD.idx && GD.on) cls += " cur";
+    return `<i class="${cls}" title="${esc(it.label || "")}"></i>`;
+  }).join("");
+}
+
+function gdRenderStrip() {
+  const box = $("gdStrip");
+  if (!box) return;
+  box.innerHTML = GD.shots.map((s, i) => `
+    <div class="gdThumb" data-i="${i}" title="点一下删掉这张（${esc(s.label)}）">
+      <img src="${s.dataUrl}" alt=""><span>${esc(s.label)}</span></div>`).join("");
+  box.querySelectorAll(".gdThumb").forEach((el) => {
+    el.onclick = () => {
+      if (GD.saving) return;
+      GD.shots.splice(Number(el.dataset.i), 1);
+      gdDots(); gdRenderStrip(); gdUpdateSave();
+      gdMsg("已删这一张，点「补拍缺的」可以重来。");
+    };
+  });
+}
+
+function gdUpdateSave() {
+  const btn = $("gdSave");
+  if (!btn) return;
+  const missReq = GD.items.filter((it) => it.required && !gdShotOf(it.key));
+  btn.disabled = GD.saving || GD.shots.length === 0 || missReq.length > 0;
+  btn.textContent = GD.saving ? "正在存…" : `完成保存（${GD.shots.length}）`;
+  const mb = $("gdMissing");
+  if (mb) mb.disabled = GD.saving || !GD.on ||
+                        !GD.items.some((it) => !gdShotOf(it.key));
+}
+
+function gdProg(p) {
+  const el = $("gdProg");
+  if (el) el.style.setProperty("--p", String(Math.max(0, Math.min(1, p))));
+}
+
+function gdTickStop() { if (GD.timer) { clearInterval(GD.timer); GD.timer = null; } }
+
+function gdTickStart() {
+  gdTickStop();
+  const token = ++GD.seq;
+  GD.timer = setInterval(() => {
+    if (!GD.on || GD.saving || GD.paused || token !== GD.seq) return;
+    const left = GD.deadline - performance.now();
+    gdProg(1 - Math.max(0, left) / GD.span);
+    if (left <= 0) gdSnap(true);
+  }, 60);
+}
+
+function gdStep(i) {
+  if (!GD.on) return;
+  gdTickStop();
+  GD.seq++;
+  GD.idx = i;
+  const it = GD.items[i];
+  if (!it) { gdAllDone(); return; }
+  const arr = it.arrow ? `<span style="opacity:.55">${esc(it.arrow)}</span> ` : "";
+  $("gdNow").innerHTML = `${arr}现在：<b>${esc(it.label)}</b>`;
+  $("gdTip").textContent = it.tip || "";
+  $("gdArrow").textContent = it.arrow || "";
+  $("gdCount").textContent = `${i + 1} / ${GD.items.length}`;
+  GD.span = Math.max(2, Math.min(8, Number(it.sec) || 3)) * 1000;
+  GD.deadline = performance.now() + GD.span;
+  GD.paused = false;
+  $("gdPause").textContent = "暂停";
+  gdProg(0);
+  gdDots(); gdRenderStrip(); gdUpdateSave();
+  gdTickStart();
+}
+
+function gdNext() {
+  if (GD.idx + 1 >= GD.items.length) { gdAllDone(); return; }
+  gdStep(GD.idx + 1);
+}
+
+function gdAllDone() {
+  gdTickStop();
+  GD.seq++;
+  GD.paused = true;
+  const miss = GD.items.filter((it) => !gdShotOf(it.key));
+  const missReq = miss.filter((it) => it.required);
+  $("gdPause").textContent = "继续";
+  $("gdArrow").textContent = "";
+  $("gdTip").textContent = "";
+  gdProg(0);
+  $("gdCount").textContent = `${GD.shots.length} / ${GD.items.length} 张`;
+  $("gdNow").innerHTML = miss.length
+    ? `这一轮拍了 ${GD.shots.length} 张，还缺：<b>${miss.map((m) => esc(m.label)).join("、")}</b>`
+    : `全都拍到了，共 ${GD.shots.length} 张`;
+  gdDots(); gdRenderStrip(); gdUpdateSave();
+  gdMsg(missReq.length
+    ? `「${missReq.map((m) => m.label).join("、")}」是必拍项，拍到才能保存。`
+    : "点「完成保存」写进档案；缩略图点一下能删掉重拍。");
+}
+
+function gdGrab() {
+  const v = $("gdVideo");
+  if (!v || !v.videoWidth) return "";
+  const max = 640;
+  const s = Math.min(1, max / Math.max(v.videoWidth, v.videoHeight));
+  const c = document.createElement("canvas");
+  c.width = Math.round(v.videoWidth * s);
+  c.height = Math.round(v.videoHeight * s);
+  c.getContext("2d").drawImage(v, 0, 0, c.width, c.height);
+  return c.toDataURL("image/jpeg", 0.9);
+}
+
+function gdSnap(auto) {
+  if (!GD.on || GD.saving) return;
+  const it = GD.items[GD.idx];
+  if (!it) return;
+  const url = gdGrab();
+  if (!url) { gdMsg("这一下没抓到画面，等一秒再点「现在拍」。"); return; }
+  gdTickStop();
+  GD.shots = GD.shots.filter((s) => s.key !== it.key);
+  GD.shots.push({ key: it.key, label: it.label, dataUrl: url });
+  GD.skipped.delete(it.key);
+  GD.paused = true;
+  $("gdPause").textContent = "继续";
+  gdProg(0);
+  gdDots(); gdRenderStrip(); gdUpdateSave();
+  gdMsg(`${auto ? "已自动" : "已"}拍「${it.label}」；缩略图不对就点它删掉。`);
+  const mySeq = ++GD.seq;
+  setTimeout(() => {
+    if (GD.on && !GD.saving && GD.seq === mySeq) gdStep(GD.idx + 1);
+  }, 800);
+}
+
+async function gdLoadGuide() {
+  try {
+    const r = await (await fetch("/api/face-guide")).json();
+    if (r && r.ok) {
+      GD.items = (r.items || []).map((x) => ({ ...x }));
+      GD.defaults = (r.defaults || []).map((x) => ({ ...x }));
+    }
+  } catch (e) { /* 拿不到就用占位那一项，不影响录制 */ }
+  if (!GD.items.length) {
+    GD.items = [{ key: "front", label: "正面", arrow: "●", tip: "正对镜头",
+                  required: true, sec: 3 }];
+  }
+  return GD.items;
+}
+
+async function openGuide() {
+  if (!current || !current.id) { log("先从左边点一个人，再录人脸。"); return; }
+  await gdLoadGuide();
+  GD.shots = [];
+  GD.skipped = new Set();
+  GD.saving = false;
+  GD.idx = 0;
+  gdShow(true);
+  gdMsg("把脸放进圆圈里，跟着提示慢慢转头。");
+  $("gdEditor").style.display = "none";
+  gdRenderStrip(); gdDots(); gdUpdateSave();
+  try {
+    const st = await navigator.mediaDevices.getUserMedia({
+      video: { width: { ideal: 640 }, height: { ideal: 640 }, facingMode: "user" },
+      audio: false,
+    });
+    $("gdVideo").srcObject = st;
+    await $("gdVideo").play();
+    GD.on = true;
+    GD.stream = st;
+    gdStep(0);
+    fetch("/api/face-status?warm=1").then((r) => r.json()).then((s) => {
+      if (!GD.on) return;
+      gdMsg(s && s.ready
+        ? `人脸模型 ${s.model} 已就绪。把脸放进圆圈，跟着提示转。`
+        : "人脸模型正在后台加载，第一次保存会多等十几秒。");
+    }).catch(() => {});
+  } catch (e) {
+    GD.on = false;
+    gdMsg("打不开摄像头：" + (e.name || e.message) +
+          "。可以改用「＋ 上传照片」，或看看浏览器有没有给摄像头权限。");
+  }
+}
+
+function closeGuide() {
+  gdTickStop();
+  GD.on = false;
+  GD.seq++;
+  if (GD.stream) GD.stream.getTracks().forEach((t) => t.stop());
+  GD.stream = null;
+  const v = $("gdVideo");
+  if (v) v.srcObject = null;
+  gdShow(false);
+}
+
+async function gdSaveAll() {
+  if (GD.saving) return;
+  if (!GD.on) { gdMsg("录制没在跑，先点「🎬 引导录制」重新开始。"); return; }
+  if (!current || !current.id) { gdMsg("还没选中人，刷新页面重来。"); return; }
+  const pid = current.id;
+  GD.saving = true;
+  gdTickStop();
+  gdUpdateSave();
+  const fails = [];
+  let ok = 0;
+  for (let k = 0; k < GD.shots.length; k++) {
+    const s = GD.shots[k];
+    gdMsg(`正在存第 ${k + 1}/${GD.shots.length} 张（${s.label}）…` +
+          (k === 0 ? "第一次要等模型加载，十几秒" : ""));
+    const r = await postFace(pid, s.dataUrl, `guide_${s.key}.jpg`, s.label);
+    if (r && r.ok) ok++;
+    else fails.push({ key: s.key, label: s.label,
+                      error: (r && r.error) || "没存上" });
+  }
+  GD.saving = false;
+  if (!fails.length) {
+    closeGuide();
+    log(`引导录制完成：${ok} 张人脸已存进档案（每张带角度标签）。`);
+    showDetail(pid);
+    return;
+  }
+  GD.shots = GD.shots.filter((s) => !fails.some((f) => f.key === s.key));
+  gdRenderStrip(); gdDots(); gdUpdateSave();
+  gdMsg(`存进 ${ok} 张；没存上：` +
+        fails.map((f) => `${f.label}（${f.error}）`).join("、") +
+        "。多半是那张没看清脸，点「补拍缺的」重来这几个角度。");
+}
+
+function gdRenderEditor() {
+  const box = $("gdRows");
+  if (!box) return;
+  box.innerHTML = GD.items.map((it, i) => `
+    <div class="grow">
+      <input type="text" data-i="${i}" data-f="label" maxlength="24"
+             value="${esc(it.label || "")}" placeholder="名字，如 戴眼镜正面">
+      <input type="text" data-i="${i}" data-f="tip" maxlength="60"
+             value="${esc(it.tip || "")}" placeholder="提示，如 戴着眼镜正对镜头">
+      <label class="hint" style="margin:0;white-space:nowrap">
+        <input type="checkbox" data-i="${i}" data-f="required"
+               ${it.required ? "checked" : ""}> 必拍</label>
+      <button class="danger" data-i="${i}" data-f="del"
+              style="padding:1px 8px;font-size:11px">删</button>
+    </div>`).join("");
+  box.querySelectorAll("input[type=text]").forEach((inp) => {
+    inp.oninput = () => {
+      const it = GD.items[Number(inp.dataset.i)];
+      if (it) it[inp.dataset.f] = inp.value;
+    };
+  });
+  box.querySelectorAll("input[type=checkbox]").forEach((cb) => {
+    cb.onchange = () => {
+      const it = GD.items[Number(cb.dataset.i)];
+      if (it) it.required = cb.checked;
+      gdUpdateSave();
+    };
+  });
+  box.querySelectorAll("button[data-f=del]").forEach((b) => {
+    b.onclick = () => {
+      if (GD.items.length <= 1) { gdEditMsg("至少留一项"); return; }
+      GD.items.splice(Number(b.dataset.i), 1);
+      gdRenderEditor(); gdDots(); gdUpdateSave();
+    };
+  });
+}
+
+function gdApplyGuide(items) {
+  GD.items = (items || []).map((x) => ({ ...x }));
+  gdRenderEditor(); gdDots(); gdUpdateSave();
+  if (!GD.on) return;
+  // 表变了：已拍的按旧名字对不上，清掉从第一项重来（说清楚，不偷偷丢）
+  GD.shots = [];
+  GD.skipped = new Set();
+  gdRenderStrip();
+  gdStep(0);
+}
+
+$("gdShot").onclick = () => gdSnap(false);
+
+$("gdPause").onclick = () => {
+  if (!GD.on || GD.saving) return;
+  GD.paused = !GD.paused;
+  $("gdPause").textContent = GD.paused ? "继续" : "暂停";
+  if (!GD.paused) {
+    const it = GD.items[GD.idx];
+    GD.span = Math.max(2, Math.min(8, Number(it && it.sec) || 3)) * 1000;
+    GD.deadline = performance.now() + GD.span;
+    gdTickStart();
+  } else {
+    gdTickStop();
+  }
+};
+
+$("gdSkip").onclick = () => {
+  if (!GD.on || GD.saving) return;
+  const it = GD.items[GD.idx];
+  if (it && !gdShotOf(it.key)) GD.skipped.add(it.key);
+  gdNext();
+};
+
+$("gdMissing").onclick = () => {
+  if (!GD.on || GD.saving) return;
+  const i = GD.items.findIndex((it) => !gdShotOf(it.key));
+  if (i < 0) { gdMsg("没有缺的了，点「完成保存」吧。"); return; }
+  GD.skipped.delete(GD.items[i].key);
+  gdStep(i);
+};
+
+$("gdSave").onclick = gdSaveAll;
+
+$("gdEdit").onclick = () => {
+  const ed = $("gdEditor");
+  const show = ed.style.display !== "block";
+  ed.style.display = show ? "block" : "none";
+  if (show) {
+    gdTickStop();
+    GD.paused = true;
+    $("gdPause").textContent = "继续";
+    gdRenderEditor();
+    gdEditMsg("");
+  }
+};
+
+$("gdAddRow").onclick = () => {
+  GD.items.push({ key: "c" + String(Date.now() % 100000), label: "", arrow: "",
+                  tip: "", required: false, sec: 3 });
+  gdRenderEditor();
+  gdDots();
+};
+
+$("gdSaveGuide").onclick = async () => {
+  const items = GD.items.filter((it) => (it.label || "").trim());
+  if (!items.length) { gdEditMsg("至少要有一项，而且名字不能空"); return; }
+  const r = await (await fetch("/api/face-guide", {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ items }) })).json();
+  if (!r || !r.ok) { gdEditMsg("没存上：" + ((r && r.error) || "接口没回话")); return; }
+  gdEditMsg(`已保存 ${(r.items || items).length} 项 → config/face_guide.json`);
+  gdApplyGuide(r.items || items);
+};
+
+$("gdResetGuide").onclick = async () => {
+  if (!GD.defaults.length) { gdEditMsg("还没拿到默认表，刷新页面再试"); return; }
+  const r = await (await fetch("/api/face-guide", {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ items: GD.defaults }) })).json();
+  if (!r || !r.ok) { gdEditMsg("没存上：" + ((r && r.error) || "接口没回话")); return; }
+  gdEditMsg("已恢复默认九项");
+  gdApplyGuide(r.items || GD.defaults);
+};
+
+$("gdClose").onclick = () => {
+  if (GD.saving) return;
+  if (GD.shots.length &&
+      !confirm(`已拍 ${GD.shots.length} 张还没保存，关掉就丢了。确定关？`)) return;
+  closeGuide();
+};
+
+
+loadScripts();
+</script>
+</body>
+</html>

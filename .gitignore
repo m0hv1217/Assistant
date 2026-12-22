@@ -1,0 +1,44 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+
+# 运行数据与本地状态（本仓库不含）
+data/
+hive_data/
+phone_data/
+profiles/
+.dsh-dev/
+.dsh-meow/
+.dsh-diag/
+probe-logs-*/
+手机监控备份-*/
+dist/
+logs/
+*.log
+
+# 模型与媒体
+models/
+*.onnx
+*.pt
+*.pth
+*.gguf
+*.bin
+*.safetensors
+*.wav
+*.mp3
+*.mp4
+*.zip
+*.7z
+
+# 密钥 / 本机配置（请复制为 *.local.json 或自行填写）
+*.local.json
+.env
+
+# 编辑器
+.idea/
+.vscode/
+*.iml
+.DS_Store

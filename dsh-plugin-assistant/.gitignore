@@ -1,0 +1,5 @@
+# meow-memory 本地记忆库（隐藏目录，误删不可恢复）
+.dsh-meow/
+
+# 本地测试临时目录
+.dsh-dev/test-tmp/

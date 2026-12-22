@@ -1,0 +1,76 @@
+{
+  "items": [
+    {
+      "key": "front",
+      "label": "正面",
+      "arrow": "●",
+      "tip": "正对镜头，眼睛看镜头，别歪头",
+      "required": true,
+      "sec": 3.0
+    },
+    {
+      "key": "up",
+      "label": "抬头",
+      "arrow": "↑",
+      "tip": "下巴微抬一点，让镜头看到眉骨",
+      "required": false,
+      "sec": 3.0
+    },
+    {
+      "key": "down",
+      "label": "低头",
+      "arrow": "↓",
+      "tip": "下巴微收，让镜头看到发际线",
+      "required": false,
+      "sec": 3.0
+    },
+    {
+      "key": "left",
+      "label": "左转",
+      "arrow": "←",
+      "tip": "头慢慢转向你的左边，大约 45 度",
+      "required": false,
+      "sec": 3.0
+    },
+    {
+      "key": "right",
+      "label": "右转",
+      "arrow": "→",
+      "tip": "头慢慢转向你的右边，大约 45 度",
+      "required": false,
+      "sec": 3.0
+    },
+    {
+      "key": "upleft",
+      "label": "左上",
+      "arrow": "↖",
+      "tip": "往左上方抬 30 度左右",
+      "required": false,
+      "sec": 3.0
+    },
+    {
+      "key": "upright",
+      "label": "右上",
+      "arrow": "↗",
+      "tip": "往右上方抬 30 度左右",
+      "required": false,
+      "sec": 3.0
+    },
+    {
+      "key": "downleft",
+      "label": "左下",
+      "arrow": "↙",
+      "tip": "往左下方低 30 度左右",
+      "required": false,
+      "sec": 3.0
+    },
+    {
+      "key": "downright",
+      "label": "右下",
+      "arrow": "↘",
+      "tip": "往右下方低 30 度左右",
+      "required": false,
+      "sec": 3.0
+    }
+  ]
+}

@@ -1,0 +1,70 @@
+"""GET /events —— SSE 流式事件"""
+from __future__ import annotations
+
+import asyncio
+import json
+import queue
+from typing import AsyncGenerator
+
+from fastapi import APIRouter
+from fastapi.responses import StreamingResponse
+
+from . import deps
+
+
+router = APIRouter()
+
+
+_SSE_HEADERS = {
+    "Cache-Control": "no-cache",
+    "X-Accel-Buffering": "no",
+    "Connection": "keep-alive",
+}
+
+
+@router.get("/events", summary="SSE 流式识别事件")
+async def events():
+    session = deps.get_session()
+
+    # ---- 无会话时返回 SSE 格式的错误事件 ----
+    # 不要返回 JSON，否则 EventSource 会立刻重连并反复报错
+    if session is None or not session.running:
+        async def err_gen() -> AsyncGenerator[str, None]:
+            err = {
+                "type": "error",
+                "message": "无活动会话，请先 POST /start",
+            }
+            yield f"data: {json.dumps(err, ensure_ascii=False)}\n\n"
+        return StreamingResponse(
+            err_gen(), media_type="text/event-stream", headers=_SSE_HEADERS,
+        )
+
+    q = session.subscribe()
+
+    async def gen() -> AsyncGenerator[str, None]:
+        hello = {
+            "type": "hello",
+            "session_id": session.session_id,
+            "model": session.model,
+            "source": session.source,
+        }
+        yield f"data: {json.dumps(hello, ensure_ascii=False)}\n\n"
+
+        loop = asyncio.get_event_loop()
+        try:
+            while True:
+                try:
+                    event = await loop.run_in_executor(
+                        None, lambda: q.get(timeout=1.0)
+                    )
+                    yield f"data: {json.dumps(event, ensure_ascii=False)}\n\n"
+                except queue.Empty:
+                    yield ": ping\n\n"
+        except asyncio.CancelledError:
+            pass
+        finally:
+            session.unsubscribe(q)
+
+    return StreamingResponse(
+        gen(), media_type="text/event-stream", headers=_SSE_HEADERS,
+    )

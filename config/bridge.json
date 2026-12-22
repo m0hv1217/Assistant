@@ -1,0 +1,7 @@
+{
+  "port": 8097,
+  "token": "",
+  "controller": "http://127.0.0.1:8095",
+  "timeout": 120,
+  "max_chars": 500
+}

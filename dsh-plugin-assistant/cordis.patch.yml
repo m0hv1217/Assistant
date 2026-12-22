@@ -1,0 +1,7 @@
+# dsh-plugin-assistant bundle patch: inserts the plugin into a profile's layer stack.
+- insert:
+    - id: assistant-bridge
+      name: 'dsh-plugin-assistant'
+      config:
+        baseUrl: http://127.0.0.1:8095
+        launcherUrl: http://127.0.0.1:8090

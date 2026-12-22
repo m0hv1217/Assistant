@@ -1,0 +1,6 @@
+{
+  "history_header": "【之前的对话】（最近几轮，仅作参考）",
+  "background_header": "【背景】（仅供参考；用户没问就别提）",
+  "limit_chat": 25,
+  "limit_ask": 40
+}

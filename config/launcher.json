@@ -1,0 +1,46 @@
+{
+  "version": 1,
+  "services": {
+    "cv": false,
+    "asr": false,
+    "llm": true,
+    "tts": true
+  },
+  "llm": {
+    "model": "ai21labs_AI21-Jamba2-3B-Q8_0.gguf",
+    "model_path": "<LLAMACPP>\\bartowski_ai21labs_AI21-Jamba2-3B-GGUF\\ai21labs_AI21-Jamba2-3B-Q8_0.gguf",
+    "mmproj_path": "",
+    "draft_path": "",
+    "ngl": 99,
+    "ctx": 4096,
+    "fa": true,
+    "reasoning_budget": -1,
+    "parallel": 2,
+    "context_turns": 50,
+    "context_ttl_sec": 0.0,
+    "vision_mode": "auto",
+    "backend": "local",
+    "api_base": "https://api.deepseek.com",
+    "api_key": "",
+    "api_model": "deepseek-flash"
+  },
+  "model_dirs": [],
+  "cv": {
+    "affect": true,
+    "yolo": false
+  },
+  "asr": {
+    "ser": true,
+    "speaker": true,
+    "offline_engine": "whisper"
+  },
+  "tts": {
+    "voice": "v_3acf9e20",
+    "speak": true,
+    "output_device": "",
+    "engine": "larynx"
+  },
+  "start_order": "parallel",
+  "lang": "zh",
+  "preset": ""
+}

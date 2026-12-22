@@ -1,0 +1,7 @@
+name: astrbot_plugin_home_assistant
+display_name: 家庭助手（本地）
+desc: 在 QQ 里和跑在本机的「家庭助手」对话：/家 <一句话>，/家状态 看是否在线。走本机桥接服务，不经过第三方。
+version: v1.0.0
+author: Assistant
+repo: https://example.local/assistant-bridge
+astrbot_version: ">=4.0.0"

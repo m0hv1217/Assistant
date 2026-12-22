@@ -1,0 +1,34 @@
+# ============================================================
+# ASR 模块依赖（snn_env 环境）
+# ============================================================
+# 包含：
+#   - Stream ASR（流式识别，Nemotron / Paraformer）
+#   - Audio SER（语音情感，SenseVoice）
+#   - 音频采集（麦克风 / 系统内录）
+# ============================================================
+
+# ---------- 核心 ----------
+numpy<2.0
+
+# ---------- 流式识别引擎（sherpa-onnx）----------
+# 支持：OnlineRecognizer（transducer / paraformer）
+#      OfflineRecognizer（SenseVoice）
+sherpa-onnx>=1.13.0
+
+# ---------- 音频采集 ----------
+sounddevice>=0.4.6              # 麦克风（回调式 InputStream）
+soundcard>=0.4.4                # 系统内录（WASAPI loopback）
+# 注：soundcard 依赖 cffi，会自动装上
+
+# ---------- API 服务 ----------
+fastapi>=0.110.0
+uvicorn[standard]>=0.29.0
+pydantic>=2.0
+python-multipart>=0.0.9         # FastAPI 表单/文件上传（预留）
+
+# ---------- 配置 ----------
+PyYAML>=6.0                     # configs/default.yaml（预留）
+
+# ---------- 工具 ----------
+requests>=2.31.0
+huggingface_hub>=0.20.0         # models/download_*.py 下载模型用

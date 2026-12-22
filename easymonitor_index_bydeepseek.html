@@ -1,0 +1,238 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title></title>
+<style>
+  html,body{margin:0;padding:0;height:100%;background:#000;overflow:hidden;}
+  /* 摄像头画面藏起来，但不能用 display:none，否则取不到帧 */
+  #cam{position:fixed;top:0;left:0;width:1px;height:1px;opacity:.01;pointer-events:none;}
+
+  #setup{
+    position:fixed;inset:0;z-index:99;display:flex;flex-direction:column;
+    align-items:center;justify-content:center;gap:12px;padding:24px;
+    background:#0e0e0e;color:#cfcfcf;
+    font:14px/1.7 system-ui,-apple-system,"Microsoft YaHei",sans-serif;
+    text-align:center;
+  }
+  #setup h3{margin:0;font-weight:600;font-size:17px;color:#eee;}
+  #setup p{margin:0;color:#8a8a8a;max-width:560px;}
+  #setup button{
+    padding:9px 20px;border:0;border-radius:6px;background:#2a6df4;color:#fff;
+    font-size:14px;cursor:pointer;
+  }
+  #setup button.ghost{background:#262626;color:#bbb;}
+  #setup button:disabled{background:#333;color:#666;cursor:not-allowed;}
+  #log{font-size:12px;color:#7a7a7a;white-space:pre-wrap;max-width:560px;min-height:1em;}
+  .hidden{display:none!important;}
+</style>
+</head>
+<body>
+
+<video id="cam" autoplay muted playsinline></video>
+
+<div id="setup">
+  <h3>待机监控 · 准备</h3>
+  <p>按顺序完成下面的步骤，屏幕会变黑进入“待机”状态。<br>
+     之后任何人移动鼠标、敲键盘、点击屏幕，都会被摄像头拍下并保存。</p>
+  <button id="btnCam">① 授权并启动摄像头</button>
+  <button id="btnDir" class="ghost hidden">② 选择保存文件夹</button>
+  <button id="btnSkip" class="ghost hidden">跳过（保存到浏览器下载目录）</button>
+  <button id="btnGo" class="hidden">③ 开始黑屏待机</button>
+  <div id="log"></div>
+</div>
+
+<script>
+(function(){
+  'use strict';
+
+  /* ==================== 配置 ==================== */
+  const COOLDOWN  = 3000;  // 两张照片之间最小间隔（毫秒）
+  const MAX_SHOTS = 50;    // 最多拍多少张
+  const ARM_DELAY = 1500;  // 进入黑屏后多久才开始响应（防止拍到自己）
+  const JPEG_Q    = 0.92;
+
+  /* ==================== 元素 ==================== */
+  const video   = document.getElementById('cam');
+  const setup   = document.getElementById('setup');
+  const logEl   = document.getElementById('log');
+  const btnCam  = document.getElementById('btnCam');
+  const btnDir  = document.getElementById('btnDir');
+  const btnSkip = document.getElementById('btnSkip');
+  const btnGo   = document.getElementById('btnGo');
+
+  const canvas = document.createElement('canvas');
+  const ctx    = canvas.getContext('2d');
+
+  /* ==================== 状态 ==================== */
+  let stream    = null;
+  let dirHandle = null;
+  let armed     = false;   // 是否已进入监听状态
+  let lastShot  = 0;
+  let shotCount = 0;
+  let listening = false;
+
+  const log = function(m){ logEl.textContent = m; console.log('[monitor]', m); };
+
+  /* ==================== ① 摄像头 ==================== */
+  btnCam.addEventListener('click', async function(){
+    btnCam.disabled = true;
+    log('正在请求摄像头权限…');
+    try{
+      stream = await navigator.mediaDevices.getUserMedia({
+        video: { width:{ideal:1280}, height:{ideal:720} },
+        audio: false
+      });
+      video.srcObject = stream;
+      await video.play();
+      log('摄像头就绪。');
+      btnCam.classList.add('hidden');
+
+      if (window.showDirectoryPicker){
+        btnDir.classList.remove('hidden');
+        btnSkip.classList.remove('hidden');
+      }else{
+        log('当前浏览器不支持直接写文件夹，将保存到下载目录。');
+        btnGo.classList.remove('hidden');
+      }
+    }catch(err){
+      btnCam.disabled = false;
+      log('摄像头启动失败：' + err.message +
+          '\n请确认已允许权限；若是 file:// 打开，建议改用本地 http 服务。');
+    }
+  });
+
+  /* ==================== ② 选择保存文件夹 ==================== */
+  btnDir.addEventListener('click', async function(){
+    try{
+      dirHandle = await window.showDirectoryPicker({ mode:'readwrite' });
+      log('已选择文件夹：' + dirHandle.name +
+          '\n照片会直接写入该文件夹，全程不会有任何下载提示。');
+      btnDir.classList.add('hidden');
+      btnSkip.classList.add('hidden');
+      btnGo.classList.remove('hidden');
+    }catch(err){
+      log('未选择文件夹（' + err.name + '），可点“跳过”保存到下载目录。');
+    }
+  });
+
+  btnSkip.addEventListener('click', function(){
+    dirHandle = null;
+    log('将保存到浏览器默认下载目录（请自行把下载路径设为 <USERPROFILE>）。');
+    btnDir.classList.add('hidden');
+    btnSkip.classList.add('hidden');
+    btnGo.classList.remove('hidden');
+  });
+
+  /* ==================== ③ 进入黑屏待机 ==================== */
+  btnGo.addEventListener('click', startMonitor);
+
+  function startMonitor(){
+    setup.classList.add('hidden');
+    document.body.style.cursor = 'none';
+
+    if (!listening){
+      listening = true;
+      const opts = { passive: true };
+      document.addEventListener('mousemove',  onActivity, opts);
+      document.addEventListener('mousedown',  onActivity, opts);
+      document.addEventListener('wheel',      onActivity, opts);
+      document.addEventListener('touchstart', onActivity, opts);
+      document.addEventListener('keydown',    onActivity);
+    }
+
+    // 缓冲一下，避免自己关窗口的动作被拍到
+    setTimeout(function(){ armed = true; }, ARM_DELAY);
+  }
+
+  function onActivity(e){
+    if (!armed) return;
+    shoot(e.type);
+  }
+
+  /* ==================== 拍照 ==================== */
+  function shoot(reason){
+    if (!armed || !stream || shotCount >= MAX_SHOTS) return;
+
+    const now = Date.now();
+    if (now - lastShot < COOLDOWN) return;
+    if (!video.videoWidth) return;
+
+    lastShot = now;
+    shotCount++;
+
+    const w = video.videoWidth;
+    const h = video.videoHeight;
+    canvas.width  = w;
+    canvas.height = h;
+    ctx.drawImage(video, 0, 0, w, h);
+
+    // 时间水印
+    const d = new Date();
+    const stamp = fmtDate(d);
+    const fs = Math.max(14, Math.round(h / 30));
+    ctx.font = fs + 'px sans-serif';
+    ctx.textBaseline = 'bottom';
+    ctx.fillStyle = 'rgba(0,0,0,0.45)';
+    ctx.fillText(stamp, 12, h - 10);
+    ctx.fillStyle = '#fff';
+    ctx.fillText(stamp, 11, h - 11);
+
+    canvas.toBlob(function(blob){
+      if (blob) saveBlob(blob, fileName(d));
+    }, 'image/jpeg', JPEG_Q);
+  }
+
+  /* ==================== 保存 ==================== */
+  async function saveBlob(blob, name){
+    // 首选：直接写入用户选择的文件夹（无任何界面提示）
+    if (dirHandle){
+      try{
+        const fh = await dirHandle.getFileHandle(name, { create:true });
+        const wr = await fh.createWritable();
+        await wr.write(blob);
+        await wr.close();
+        return;
+      }catch(err){
+        console.warn('写入文件夹失败，改用下载方式', err);
+      }
+    }
+    // 兜底：触发下载（存到浏览器下载目录）
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = name;
+    a.style.display = 'none';
+    document.body.appendChild(a);
+    a.click();
+    setTimeout(function(){
+      URL.revokeObjectURL(url);
+      a.remove();
+    }, 20000);
+  }
+
+  /* ==================== 工具 ==================== */
+  function pad(n){ return String(n).padStart(2, '0'); }
+  function fmtDate(d){
+    return d.getFullYear() + '-' + pad(d.getMonth()+1) + '-' + pad(d.getDate()) + ' ' +
+           pad(d.getHours()) + ':' + pad(d.getMinutes()) + ':' + pad(d.getSeconds());
+  }
+  function fileName(d){
+    return 'IMG_' + d.getFullYear() + pad(d.getMonth()+1) + pad(d.getDate()) + '_' +
+           pad(d.getHours()) + pad(d.getMinutes()) + pad(d.getSeconds()) + '.jpg';
+  }
+
+  /* ==================== 关闭页面时释放摄像头 ==================== */
+  function cleanup(){
+    if (stream){
+      stream.getTracks().forEach(function(t){ t.stop(); });
+      stream = null;
+    }
+  }
+  window.addEventListener('pagehide', cleanup);
+  window.addEventListener('beforeunload', cleanup);
+
+})();
+</script>
+</body>
+</html>

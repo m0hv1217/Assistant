@@ -1,0 +1,56 @@
+{
+  "caps_schema_version": 1,
+  "caps_revision": 3,
+  "services": {
+    "vision.camera": {
+      "state": "available",
+      "resolutions": [
+        [
+          1920,
+          1080
+        ],
+        [
+          1280,
+          720
+        ]
+      ],
+      "can_stream": true,
+      "max_streams": 1
+    },
+    "vision.person.count": {
+      "state": "available",
+      "model": "yolov8n"
+    },
+    "vision.face.detect": {
+      "state": "available",
+      "model": "scrfd_500m"
+    },
+    "vision.face.recognize": {
+      "state": "degraded",
+      "reason": "人脸模型文件缺失",
+      "dim": 512
+    },
+    "audio.mic": {
+      "state": "available",
+      "rate": 16000,
+      "channels": 1,
+      "max_seconds": 300
+    },
+    "audio.speaker.verify": {
+      "state": "unavailable",
+      "reason": "声纹模型未安装",
+      "dim": 192
+    },
+    "ui.display": {
+      "state": "available",
+      "size": [
+        1440,
+        3200
+      ],
+      "notifications": true
+    }
+  },
+  "limits": {
+    "cpu_pct_max": 50
+  }
+}

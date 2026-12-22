@@ -1,0 +1,29 @@
+model: nemotron-3.5-560ms
+sample_rate: 16000
+chunk_ms: 100
+enable_endpoint: true
+rule1_min_trailing_silence: 2.4
+rule2_min_trailing_silence: 1.2
+rule3_min_utterance_length: 20.0
+host: 127.0.0.1
+port: 8201
+default_source: mic
+merge_gap_ms: 500
+mic_device_name: 麦克风阵列
+merge_profile: 中
+merge_custom_ms: 600
+hotwords_enable: true
+hotwords_file: ''
+segment_by_energy: true
+hotwords_decode_enable: true
+hotwords_decode_score: 1.5
+hotwords_decode_file: config/hotwords.txt
+ser:
+  enable: true
+speaker:
+  enable: true
+vad_enable: true
+vad_model: models/vad/silero_vad.onnx
+vad_threshold: 0.5
+vad_min_silence_sec: 0.25
+language: auto

@@ -1,0 +1,287 @@
+{
+  "version": 1,
+  "updated_at": "",
+  "default_engine": "gsv",
+  "default_voice": "voice_a_cn",
+  "engines": {
+    "moss": {
+      "label": "MOSS（CPU，不占显存）",
+      "python": "<ENV_AI>\\Scripts\\python.exe",
+      "tts_root": "<ENV_AI>\\project\\TTS",
+      "worker": "<ASSISTANT_ROOT>\\TTS\\tts_worker.py",
+      "voice": "Yuewen",
+      "note": "现役（默认档）：零显存；预热后一句约 5 秒，冷启第一句要等十几秒",
+      "mode_hint": "TTS 在独立环境跑，纯 CPU、不占显存；预热后一句约 5 秒出声，第一次要等 1 分半加载模型。"
+    },
+    "gsv": {
+      "label": "GPT-SoVITS（显卡，自带运行时）",
+      "python": "<GPT_SOVITS>\\runtime\\python.exe",
+      "tts_root": "<GPT_SOVITS>",
+      "worker": "<ASSISTANT_ROOT>\\TTS\\gsv_worker.py",
+      "note": "实测 RTF 1.0–2.1、首块 2 秒；占 1.4–2.6 GB 显存，与本机 LLM 互斥。**一律 fp32**：半精度在这张卡上会输出全 0（已修）",
+      "voice": "voice_a_cn",
+      "mode_hint": "GPT-SoVITS 走显卡（自带运行时），和本机大模型抢显存；一句约 4–12 秒合成，第一次要先预热。"
+    },
+    "api": {
+      "label": "DeepSeek API（云端，复用同一个 Key）",
+      "python": "<PYTHON_EXE>",
+      "tts_root": "<ASSISTANT_ROOT>",
+      "worker": "<ASSISTANT_ROOT>\\TTS\\api_worker.py",
+      "voice": "stella",
+      "note": "云端合成：不占显存、不吃 CPU。实测 RTF≈0.5（4.6 秒音频用 2.35 秒合成），一句约 2 秒出声",
+      "mode_hint": "云端合成：不占显存、不吃 CPU，一句约 2 秒；按字计费（1.5–3 元/万字），语种按文本自动识别，不支持调速。"
+    },
+    "larynx": {
+      "label": "rustlarynx（纯 DSP · 实验）",
+      "python": "<PYTHON_EXE>",
+      "tts_root": "<RUSTLARYNX>",
+      "worker": "<ASSISTANT_ROOT>\\TTS\\larynx_worker.py",
+      "voice": "female_base",
+      "note": "实验档：纯 DSP 共振峰合成（Rust），没有模型要加载 —— 进程启动 0.02 秒、一句 20 字 0.3 秒出 3 秒音频（RTF≈0.10），不占显存、不吃满 CPU。代价是可懂度有限：同一批句子反听 CER≈50%（MOSS 0%、GSV 1%），适合当『立刻要出声』的备用，不适合正式播报。",
+      "mode_hint": "实验：纯 DSP 合成，一句 0.3 秒出声、不占显存也不吃满 CPU；代价是可懂度有限（同一批句子反听，字错率约五成，神经 TTS 那一档基本 0–1%），数字与英文按中文念法处理。"
+    }
+  },
+  "voices": {
+    "stella": {
+      "label": "海星（女声·默认）",
+      "engine": "api",
+      "ready": true,
+      "note": "DeepSeek 官方 TTS：24 kHz、语种按文本自动识别（普/粤/英/日/韩/马来/阿/印尼/泰/越）",
+      "sample_rate": 24000
+    },
+    "tide": {
+      "label": "暗潮（男声）",
+      "engine": "api",
+      "ready": true,
+      "note": "DeepSeek 官方 TTS：24 kHz，男声，适合旁白/播报",
+      "sample_rate": 24000
+    },
+    "female_base": {
+      "label": "女声（标准）",
+      "engine": "larynx",
+      "ready": true,
+      "note": "rustlarynx 默认声线，基频 215 Hz（实验）",
+      "sample_rate": 44100
+    },
+    "female_soft": {
+      "label": "女声·柔和",
+      "engine": "larynx",
+      "ready": true,
+      "note": "基频 205 Hz + 气声层（实验）",
+      "sample_rate": 44100
+    },
+    "male_base": {
+      "label": "男声（标准）",
+      "engine": "larynx",
+      "ready": true,
+      "note": "基频 125 Hz（实验）",
+      "sample_rate": 44100
+    },
+    "male_warm": {
+      "label": "男声·温暖",
+      "engine": "larynx",
+      "ready": true,
+      "note": "基频 132 Hz，谐波略暗（实验）",
+      "sample_rate": 44100
+    },
+    "male_elder": {
+      "label": "男声·老年",
+      "engine": "larynx",
+      "ready": true,
+      "note": "基频 98 Hz，语速 ×0.92，带颤音（实验）",
+      "sample_rate": 44100
+    },
+    "child": {
+      "label": "儿童",
+      "engine": "larynx",
+      "ready": true,
+      "note": "基频 300 Hz，共振峰上移（实验）",
+      "sample_rate": 44100
+    },
+    "ref_o_v4": {
+      "label": "复刻 o · v4",
+      "engine": "larynx",
+      "ready": true,
+      "note": "女声派生 + 逐谐波增益（实验）",
+      "sample_rate": 44100
+    },
+    "teto_v3": {
+      "label": "重音テト v3",
+      "engine": "larynx",
+      "ready": true,
+      "note": "UTAU 反解，带气声层，动漫音（实验）",
+      "sample_rate": 44100
+    },
+    "teto_v4": {
+      "label": "重音テト v4",
+      "engine": "larynx",
+      "ready": true,
+      "note": "v3 + 中文元音表，唱中文更准（实验）",
+      "sample_rate": 44100
+    },
+    "teto_v5": {
+      "label": "重音テト v5",
+      "engine": "larynx",
+      "ready": true,
+      "note": "v4 + 逐元音斜率/存在感/EQ 精修（实验）",
+      "sample_rate": 44100
+    },
+    "v_3acf9e20": {
+      "label": "あ_teto 自动反解",
+      "engine": "larynx",
+      "ready": true,
+      "note": "2026-11-23 从录音自动反解的声线（实验）",
+      "sample_rate": 44100
+    },
+    "v_984972cd": {
+      "label": "自定义女声",
+      "engine": "larynx",
+      "ready": true,
+      "note": "手调的自定义声线，基频 300 Hz、起伏较宽（实验）",
+      "sample_rate": 44100
+    },
+    "voice_a_cn": {
+      "label": "HMS 罗德尼（中文）",
+      "engine": "gsv",
+      "version": "v2ProPlus",
+      "prompt_lang": "zh",
+      "note": "默认。32 kHz，fp32 实测一句 3–4 秒（RTF 1.0–1.2），峰值 0.93 正常，显存约 1.4 GB",
+      "ready": true,
+      "gpt": "<GPT_SOVITS>/GPT_weights_v2ProPlus/HMS_VoiceA_CN-e15.ckpt",
+      "sovits": "<GPT_SOVITS>/SoVITS_weights_v2ProPlus/HMS_VoiceA_CN_e8_s104.pth",
+      "ref": "<USERPROFILE>/Music/参考音频文件夹/罗德尼/指挥官,有任何需要我去做的,都可以交给我,罗德尼会加油的!(CN)9_main_02.wav",
+      "prompt_text": "指挥官,有任何需要我去做的,都可以交给我,罗德尼会加油的!",
+      "sample_rate": 32000
+    },
+    "voice_a_jp": {
+      "label": "HMS 罗德尼（日语）",
+      "engine": "gsv",
+      "version": "v2ProPlus",
+      "prompt_lang": "ja",
+      "note": "同角色日语版；配文未转录，留空由模型自己对齐",
+      "ready": true,
+      "gpt": "<GPT_SOVITS>/GPT_weights_v2ProPlus/HMS_VoiceA_JP-e15.ckpt",
+      "sovits": "<GPT_SOVITS>/SoVITS_weights_v2ProPlus/HMS_VoiceA_JP_e8_s64.pth",
+      "ref": "<USERPROFILE>/Music/参考音频文件夹/罗德尼/(JA)9_main_02.wav",
+      "prompt_text": "",
+      "sample_rate": 32000
+    },
+    "linli": {
+      "label": "林离",
+      "engine": "gsv",
+      "version": "v2Pro",
+      "prompt_lang": "zh",
+      "note": "最快；实测短句 4.0s（RTF 1.2）、首块 1.9s",
+      "ready": true,
+      "gpt": "<GPT_SOVITS>/GPT_weights_v2ProPlus/Linli-e15.ckpt",
+      "sovits": "<GPT_SOVITS>/SoVITS_weights_v2ProPlus/Linli_e8_s192.pth",
+      "ref": "<GPT_SOVITS>/ref/林离模型及参考音频/Voice/1读完你的信，我安静坐了好一会.wav",
+      "prompt_text": "读完你的信，我安静坐了好一会",
+      "sample_rate": 32000
+    },
+    "roxy": {
+      "label": "Roxy 3.0",
+      "engine": "gsv",
+      "version": "v2ProPlus",
+      "prompt_lang": "ja",
+      "note": "实测短句 5.9s（RTF 2.1）",
+      "ready": true,
+      "gpt": "<GPT_SOVITS>/GPT_weights_v2ProPlus/Roxy3.0.ckpt",
+      "sovits": "<GPT_SOVITS>/SoVITS_weights_v2ProPlus/Roxy3.0.pth",
+      "ref": "<GPT_SOVITS>/ref/Roxy3.0GSV/参考音频实例/撒娇/ルディ、ちょっと背中を貸してもらっていいですか.wav",
+      "prompt_text": "ルディ、ちょっと背中を貸してもらっていいですか",
+      "sample_rate": 32000
+    },
+    "kanae_akane": {
+      "label": "琴叶茜",
+      "engine": "gsv",
+      "version": "v2ProPlus",
+      "prompt_lang": "ja",
+      "note": "未实测",
+      "ready": true,
+      "gpt": "<GPT_SOVITS>/GPT_weights_v2ProPlus/琴叶茜-e15.ckpt",
+      "sovits": "<GPT_SOVITS>/SoVITS_weights_v2ProPlus/琴叶茜_e8_s96.pth",
+      "ref": "<GPT_SOVITS>/ref/GPT-SoVITSV2PP琴叶茜｜葵/参考音频茜/いえ、違う。.wav",
+      "prompt_text": "いえ、違う。",
+      "sample_rate": 32000
+    },
+    "shion": {
+      "label": "绁星灯",
+      "engine": "gsv",
+      "version": "v2ProPlus",
+      "prompt_lang": "ja",
+      "note": "未实测",
+      "ready": true,
+      "gpt": "<GPT_SOVITS>/GPT_weights_v2ProPlus/绁星灯-e15.ckpt",
+      "sovits": "<GPT_SOVITS>/SoVITS_weights_v2ProPlus/绁星灯_e8_s96.pth",
+      "ref": "<GPT_SOVITS>/ref/GPT-SoVITSV2PP绁星灯/参考音频/いえ、違う。.wav",
+      "prompt_text": "いえ、違う。",
+      "sample_rate": 32000
+    },
+    "yuzuki": {
+      "label": "结月缘雫",
+      "engine": "gsv",
+      "version": "v2ProPlus",
+      "prompt_lang": "ja",
+      "note": "未实测",
+      "ready": true,
+      "gpt": "<GPT_SOVITS>/GPT_weights_v2ProPlus/结月缘雫-e15.ckpt",
+      "sovits": "<GPT_SOVITS>/SoVITS_weights_v2ProPlus/结月缘雫_e8_s96.pth",
+      "ref": "<GPT_SOVITS>/ref/GPT-SoVITSV2PP结月缘雫/参考音频/はい、そうです。.wav",
+      "prompt_text": "はい、そうです。",
+      "sample_rate": 32000
+    },
+    "azurlane_v5": {
+      "label": "碧蓝合集（v5turbo）",
+      "engine": "gsv",
+      "version": "v5turbo",
+      "prompt_lang": "zh",
+      "note": "48 kHz，fp32 下很慢（RTF≈12，一句 40–55 秒）；音色特别，仅建议偶尔用",
+      "ready": true,
+      "gpt": "<GPT_SOVITS>/GPT_weights_v5turbo/azurlaneall-gpt-azur-lane-all-v5turbo-20261121-e15.ckpt",
+      "sovits": "<GPT_SOVITS>/SoVITS_weights_v5turbo/azurlaneall-sovits-s2Gv5turbo.pth",
+      "ref": "<GPT_SOVITS>\\ref\\夜晚的港区还真是宁静呀~啊,指挥官,晚上好。穿这么少出来,不会着凉吗.wav",
+      "prompt_text": "夜晚的港区还真是宁静呀~啊,指挥官,晚上好。穿这么少出来,不会着凉吗",
+      "sample_rate": 48000
+    },
+    "kanae_aoi": {
+      "label": "琴叶葵",
+      "engine": "gsv",
+      "version": "v2ProPlus",
+      "ready": false,
+      "note": "缺声音模型｜补齐权重后自动可选",
+      "gpt": "<GPT_SOVITS>/GPT_weights_v2ProPlus/琴叶葵-e15.ckpt",
+      "sovits": "",
+      "ref": "",
+      "prompt_text": "",
+      "prompt_lang": "zh",
+      "sample_rate": 32000
+    },
+    "kagamine_rin": {
+      "label": "镜音铃",
+      "engine": "gsv",
+      "version": "v2ProPlus",
+      "ready": false,
+      "note": "缺声音模型｜补齐权重后自动可选",
+      "gpt": "<GPT_SOVITS>/GPT_weights_v2ProPlus/镜音铃-e15.ckpt",
+      "sovits": "",
+      "ref": "",
+      "prompt_text": "",
+      "prompt_lang": "zh",
+      "sample_rate": 32000
+    },
+    "ia": {
+      "label": "伊爱 IA",
+      "engine": "gsv",
+      "version": "v2ProPlus",
+      "ready": false,
+      "note": "缺 GPT 权重｜补齐权重后自动可选",
+      "gpt": "",
+      "sovits": "<GPT_SOVITS>/SoVITS_weights_v2ProPlus/伊爱IA_e8_s96.pth",
+      "ref": "",
+      "prompt_text": "",
+      "prompt_lang": "zh",
+      "sample_rate": 32000
+    }
+  }
+}

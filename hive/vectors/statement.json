@@ -1,0 +1,13 @@
+{
+  "origin_node_id": "6f1c2b8a-4e5d-4c1a-9b2e-7a3d5c8e9f01",
+  "boot_id": "9b7e5d3c1a2f4e6d8c0b2a4f6e8d0c2b",
+  "counter": 7,
+  "name": "客厅的手机",
+  "node_status": "ready",
+  "caps_digest": "sha256:accdfcd1b6b35f9a6f520318976f04d0434ab3eefcfbc0ccb1eca936e1f83260",
+  "caps_schema_version": 1,
+  "caps_revision": 3,
+  "issued_at": 1797400000000,
+  "expires_at": 1797400300000,
+  "key_version": 1
+}

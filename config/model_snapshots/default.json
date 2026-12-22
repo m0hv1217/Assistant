@@ -1,0 +1,40 @@
+{
+  "version": "1.0",
+  "saved_at": "2026-10-15 20:45:01",
+  "active": {
+    "CV.face": {
+      "name": "buffalo_l",
+      "rel_path": "CV/models/insightface/models/buffalo_l",
+      "module": "CV",
+      "type": "face_recognition"
+    },
+    "CV.yolo": {
+      "name": "yolo11n.pt",
+      "rel_path": "CV/models/yolo/yolo11n.pt",
+      "module": "CV",
+      "type": "yolo_det"
+    },
+    "ASR.stream_asr": {
+      "name": "sherpa-onnx-streaming-paraformer-bilingual-zh-en",
+      "rel_path": "ASR/models/sherpa-onnx-streaming-paraformer-bilingual-zh-en",
+      "module": "ASR",
+      "type": "stream_asr"
+    },
+    "ASR.audio_ser": {
+      "name": "sensevoice",
+      "rel_path": "ASR/models/sensevoice",
+      "module": "ASR",
+      "type": "offline_asr_ser"
+    },
+    "ASR.speaker": {
+      "name": "3dspeaker_speech_campplus_sv_zh_en_16k-common_advanced.onnx",
+      "rel_path": "ASR/models/model_speaker/3dspeaker_speech_campplus_sv_zh_en_16k-common_advanced.onnx",
+      "module": "ASR",
+      "type": "speaker"
+    }
+  },
+  "name": "default",
+  "meta": {
+    "desc": "出厂默认工作模型"
+  }
+}

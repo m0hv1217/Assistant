@@ -1,0 +1,33 @@
+{
+  "enabled": true,
+  "listen": "127.0.0.1",
+  "port": 8099,
+  "push_port": 8930,
+  "phone": {
+    "host": "<LAN_IP>",
+    "port": 8899,
+    "code": "",
+    "token": ""
+  },
+  "poll_ai_sec": 2.0,
+  "poll_recent_sec": 5.0,
+  "discover": true,
+  "vision": {
+    "enabled": true,
+    "prefer_phone": true
+  },
+  "context": {
+    "window_hours": 12,
+    "max_items": 6
+  },
+  "stranger": {
+    "mode": "off",
+    "cooldown_sec": 60,
+    "quiet_enabled": true,
+    "quiet_start": "23:00",
+    "quiet_end": "07:00",
+    "stranger_voice": false,
+    "place": "客厅",
+    "controller_url": "http://127.0.0.1:8095"
+  }
+}
