@@ -34,11 +34,13 @@ from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from hive.ops import status_to_code
-from hive.wire import HiveError
+from hive.wire import HiveError, now_ms
 
 ROOT = Path(__file__).resolve().parent.parent
 OPS_PATH = "/hive/v0/ops"
 DEFAULT_PEER_PORT = 8950
+DEFAULT_HIVE_ADMIN_URL = "http://127.0.0.1:8941"
+_DISCOVERY_UNSET = object()
 
 # 16 kHz 单声道 16-bit LE = 32000 字节/秒
 BYTES_PER_SEC = 16000 * 2
@@ -61,6 +63,7 @@ SCREEN_TIMEOUT = 5.0
 SCREEN_REQUEST_TIMEOUT = 3.0
 FIRST_CHUNK_WAIT = 2.0
 MIC_BACKOFFS = (0.5, 1.0, 2.0, 5.0)
+MIC_FORBIDDEN_BACKOFF = 10.0                          # HTTP 403 降频：只授权 screen.show 时避免每秒刷审计
 
 UNREACHABLE_MSG = "手机不在线或蜂群没开（要同一 Wi\u2011Fi 且两边蜂群都开着）"
 LINK_LOST_MSG = "和手机的连接断了，正在重连…"
@@ -180,6 +183,190 @@ def _candidate_endpoints(rec: Dict[str, Any], row: Optional[Dict[str, Any]]) -> 
         add(h, DEFAULT_PEER_PORT)
 
     return out
+
+
+def _trust_endpoint(rec: Dict[str, Any]) -> Tuple[str, int]:
+    """信任记录里当前保存的 (host, port)。"""
+    rec = rec if isinstance(rec, dict) else {}
+    peer_port = _as_port(rec.get("peer_port"), DEFAULT_PEER_PORT) or DEFAULT_PEER_PORT
+    pa = rec.get("peer_address")
+    if isinstance(pa, str) and pa.strip():
+        host, port = _split_host_port(pa, int(peer_port))
+        if host:
+            return host, int(port)
+    return "", int(peer_port)
+
+
+def _merge_endpoint_candidates(discovered: List[Tuple[str, int]],
+                               base: List[Tuple[str, int]]) -> List[Tuple[str, int]]:
+    """发现地址优先 + 原候选，按 (host, port) 去重保序。"""
+    out: List[Tuple[str, int]] = []
+    seen = set()
+    for host, port in list(discovered or []) + list(base or []):
+        h = str(host or "").strip()
+        p = _as_port(port, DEFAULT_PEER_PORT)
+        if not h or p is None:
+            continue
+        key = (h, int(p))
+        if key in seen:
+            continue
+        seen.add(key)
+        out.append(key)
+    return out
+
+
+def _normalize_discovery_rows(rows: Any, node_id: str = "") -> List[Tuple[str, int]]:
+    """把发现源的各种形状归一成 [(host, port)]（按 (host, port) 去重）。
+
+    支持的形状：
+      - [{node_id, address, port}, ...]（hive.discovery / 管理页 /api/state）
+      - {node_id: {address, port}} 或 {node_id: "host:port"}
+      - [("host", port), ...] / ["host:port", ...]
+    """
+    out: List[Tuple[str, int]] = []
+    seen = set()
+
+    def add(host: Any, port: Any = None) -> None:
+        h = str(host or "").strip()
+        if not h or any(ch.isspace() for ch in h) or "/" in h or "\\" in h:
+            return
+        p = _as_port(port, DEFAULT_PEER_PORT)
+        if p is None:
+            return
+        key = (h, int(p))
+        if key in seen:
+            return
+        seen.add(key)
+        out.append(key)
+
+    def add_one(row: Any) -> None:
+        if isinstance(row, str):
+            h, p = _split_host_port(row, DEFAULT_PEER_PORT)
+            add(h, p)
+            return
+        if isinstance(row, (tuple, list)):
+            if not row:
+                return
+            add(row[0], row[1] if len(row) > 1 else DEFAULT_PEER_PORT)
+            return
+        if not isinstance(row, dict):
+            return
+        rid = row.get("node_id") or row.get("peer_node_id") or row.get("id")
+        if rid and node_id and str(rid) != node_id:
+            return
+        host = row.get("address") or row.get("host") or row.get("ip")
+        if not host and isinstance(row.get("addr"), str):
+            h, p = _split_host_port(row.get("addr"), row.get("port", DEFAULT_PEER_PORT))
+            add(h, p)
+            return
+        add(host, row.get("port", DEFAULT_PEER_PORT))
+
+    if isinstance(rows, dict):
+        if node_id and node_id in rows:
+            add_one(rows[node_id])
+        elif any(k in rows for k in ("address", "host", "ip", "addr", "port", "node_id", "id")):
+            add_one(rows)
+        else:
+            for rid, row in rows.items():
+                if node_id and str(rid) != node_id:
+                    continue
+                add_one(row)
+    elif isinstance(rows, (list, tuple)):
+        for row in rows:
+            add_one(row)
+    elif rows is not None:
+        add_one(rows)
+    return out
+
+
+def _discovery_candidates(discovery: Any, node_id: str) -> List[Tuple[str, int]]:
+    """从发现源取该节点的候选端点；空/异常一律返回 []，不阻断原连接逻辑。"""
+    if discovery is None:
+        return []
+    try:
+        if hasattr(discovery, "get_discovered"):
+            rows = discovery.get_discovered()
+        elif hasattr(discovery, "discovered"):
+            attr = discovery.discovered
+            rows = attr() if callable(attr) else attr
+        elif callable(discovery):
+            try:
+                rows = discovery(node_id)
+            except TypeError:
+                rows = discovery()
+        else:
+            rows = discovery
+    except Exception:
+        return []
+    return _normalize_discovery_rows(rows, node_id)
+
+
+def _write_trust_endpoint(hive_dir: Path, node_id: str,
+                          host: str, port: int) -> bool:
+    """把探测成功的端点写回 trust/<node>.json，保留其它字段。
+
+    只改 peer_address / peer_port（旧记录若另有 host/port 也同步）与 updated_at；
+    未变化、文件不存在或写失败时返回 False。
+    """
+    h = str(host or "").strip()
+    p = _as_port(port, None)
+    if not node_id or not h or p is None:
+        return False
+    if "/" in node_id or "\\" in node_id or ".." in node_id:
+        return False
+    path = Path(hive_dir) / "trust" / f"{node_id}.json"
+    try:
+        rec = json.loads(path.read_bytes().decode("utf-8-sig"))
+    except Exception:
+        return False
+    if not isinstance(rec, dict):
+        return False
+    old_host, old_port = _trust_endpoint(rec)
+    if (old_host == h and int(old_port) == int(p)
+            and rec.get("peer_address") == h
+            and _as_port(rec.get("peer_port"), None) == int(p)):
+        return False
+    rec["peer_address"] = h
+    rec["peer_port"] = int(p)
+    if "host" in rec:
+        rec["host"] = h
+    if "port" in rec:
+        rec["port"] = int(p)
+    rec["updated_at"] = now_ms()
+    try:
+        from hive.store import atomic_write_json
+        atomic_write_json(path, rec)
+    except Exception:
+        return False
+    return True
+
+
+class _HiveAdminDiscovery:
+    """默认发现源：只读本机蜂群管理页 /api/state 的 discovered（短超时）。
+
+    蜂群进程没开/接口异常时返回 []，连接自然回到原 trust/nodes 候选逻辑。
+    """
+
+    def __init__(self, base_url: str = "", timeout: float = 0.35):
+        env_url = (os.environ.get("ASSISTANT_HIVE_ADMIN_URL") or "").strip()
+        self.base_url = str(base_url or env_url or DEFAULT_HIVE_ADMIN_URL).rstrip("/")
+        self.timeout = float(timeout)
+
+    def get_discovered(self) -> List[Dict[str, Any]]:
+        if not self.base_url:
+            return []
+        try:
+            import urllib.request
+            req = urllib.request.Request(self.base_url + "/api/state", method="GET")
+            with urllib.request.urlopen(req, timeout=self.timeout) as resp:
+                raw = resp.read(262144)
+            obj = json.loads(raw.decode("utf-8-sig", "replace"))
+        except Exception:
+            return []
+        rows = obj.get("discovered") if isinstance(obj, dict) else None
+        if not isinstance(rows, list):
+            return []
+        return [dict(r) for r in rows if isinstance(r, dict)]
 
 
 def _decode_error_body(raw: Any) -> Tuple[str, str]:
@@ -313,10 +500,17 @@ class WirelessManager:
     """无线手机麦克风/摄像头管理器（进程内每个 WebUI 一个实例）。"""
 
     def __init__(self, hive_dir: Optional[Any] = None, root: Optional[Any] = None,
-                 client_factory: Optional[Callable[..., Any]] = None):
+                 client_factory: Optional[Callable[..., Any]] = None,
+                 discovery: Any = _DISCOVERY_UNSET):
         self._root = Path(root or ROOT).resolve()
         self._hive_dir = Path(hive_dir).resolve() if hive_dir else resolve_hive_dir(self._root)
         self._client_factory = client_factory or _default_client_factory
+        # 发现源：显式传入（测试用假对象）优先；生产默认读蜂群管理页发现列表；
+        # 显式传了 hive_dir（离线测试/临时目录）时默认不联网。
+        if discovery is _DISCOVERY_UNSET:
+            self._discovery = _HiveAdminDiscovery() if hive_dir is None else None
+        else:
+            self._discovery = discovery
         self._op_lock = threading.RLock()
         self._lock = threading.RLock()
         self._cam_lock = threading.Lock()
@@ -574,7 +768,10 @@ class WirelessManager:
             row = snap["nodes"].get(nid) or {}
             name = str(rec.get("peer_name") or rec.get("name")
                        or row.get("name") or nid[:8])
-            cands = _candidate_endpoints(rec, row)
+            base_cands = _candidate_endpoints(rec, row)
+            # 换 IP/端口自愈：发现列表里的新地址先探测，成功后再回写 trust。
+            disc_cands = _discovery_candidates(getattr(self, "_discovery", None), nid)
+            cands = _merge_endpoint_candidates(disc_cands, base_cands)
 
             results: List[Dict[str, Any]] = []
             chosen: Optional[Tuple[str, int]] = None
@@ -613,6 +810,15 @@ class WirelessManager:
                 raise WirelessError(UNREACHABLE_MSG)
 
             host, port = chosen
+            # 探测成功且与信任记录不一致 → 写回 trust（保留其它字段），下次直接用新地址。
+            _old_host, _old_port = _trust_endpoint(rec)
+            if (_old_host, int(_old_port)) != (host, int(port)):
+                if _write_trust_endpoint(self._hive_dir, nid, host, port):
+                    rec = dict(rec)
+                    rec["peer_address"] = host
+                    rec["peer_port"] = int(port)
+                    self._peers_cache = None
+                    self._peers_cache_sig = None
             mic_cli = self._make_client(identity, rec, host, port, MIC_TIMEOUT)
             cam_cli = self._make_client(identity, rec, host, port, CAMERA_TIMEOUT)
             stop_ev = threading.Event()
@@ -924,7 +1130,9 @@ class WirelessManager:
                 pass
             if kind == "unauthorized":
                 delay = 0.5
-            elif kind in ("rate_limited", "forbidden"):
+            elif kind == "forbidden":
+                delay = MIC_FORBIDDEN_BACKOFF
+            elif kind == "rate_limited":
                 delay = 1.0
             elif kind == "unavailable":
                 delay = 0.5

@@ -106,7 +106,7 @@ audit.log              配对/撤销/counter 回滚等审计（JSON 行）
     "discovery_port": 8931, "created_at": 0, "key_storage": "software_file"
   },
   "discovered": [
-    {"node_id": "…", "name": "…", "address": "192.168.1.20",
+    {"node_id": "…", "name": "…", "address": "<LAN_IP>",
      "port": 8950, "pairing": false, "pair_port": null, "last_heard_ms": 0}
   ],
   "trust": [

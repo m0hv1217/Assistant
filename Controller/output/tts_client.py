@@ -131,7 +131,7 @@ class TTSClient:
 
         self._proc: Optional[subprocess.Popen] = None
         self._lock = threading.Lock()          # 保护 _proc 与请求/应答
-        self._q: "queue.Queue[str]" = queue.Queue()
+        self._q: "queue.Queue[tuple[str, Optional[str]]]" = queue.Queue()
         self._thread: Optional[threading.Thread] = None
         self._stop = threading.Event()
 
@@ -235,22 +235,27 @@ class TTSClient:
         if not self.available:
             return False
         self._prewarm_left = 1
-        self._q.put(text)
+        self._q.put((text, None))
         if self._thread is None or not self._thread.is_alive():
             self._thread = threading.Thread(
                 target=self._run, name="TTS-Worker", daemon=True)
             self._thread.start()
         return True
 
-    def speak(self, text: str) -> int:
-        """把整段文本按句排进队列，立即返回（句数）。"""
+    def speak(self, text: str, voice: Optional[str] = None) -> int:
+        """把整段文本按句排进队列，立即返回（句数）。
+
+        voice 非空时逐句覆盖默认音色（C2d：按说话人绑定音色播报）；
+        空 / None 时仍用 self.cfg.voice，行为与改前一致。
+        """
         if not self.available:
             return 0
         sentences = _cap_sentence_len(split_sentences(text))
         if not sentences:
             return 0
+        v = (voice or "").strip() or None
         for s in sentences:
-            self._q.put(s)
+            self._q.put((s, v))
         if self._thread is None or not self._thread.is_alive():
             self._thread = threading.Thread(
                 target=self._run, name="TTS-Worker", daemon=True)
@@ -302,11 +307,17 @@ class TTSClient:
     def _run(self) -> None:
         while not self._stop.is_set():
             try:
-                sentence = self._q.get(timeout=0.5)
+                item = self._q.get(timeout=0.5)
             except queue.Empty:
                 continue
+            # 队列元素是 (句子, 逐句音色)；兼容旧的纯字符串元素
+            if isinstance(item, (tuple, list)):
+                sentence = item[0] if item else ""
+                voice = item[1] if len(item) > 1 else None
+            else:
+                sentence, voice = item, None
             try:
-                self._speak_one(sentence)
+                self._speak_one(sentence, voice=voice)
             except Exception as e:
                 self.stats["fail"] += 1
                 print(f"{_ts()} [TTS]   播报异常: {type(e).__name__}: {e}")
@@ -317,13 +328,13 @@ class TTSClient:
                     self._speaking_since = 0.0
                     self._last_end_ts = time.time()
 
-    def _speak_one(self, sentence: str) -> None:
+    def _speak_one(self, sentence: str, voice: Optional[str] = None) -> None:
         if not self._speaking:
             self._speaking_since = time.time()
         self._speaking = True
         self.stats["sentences"] += 1
 
-        wav, synth_sec = self._synthesize(sentence)
+        wav, synth_sec = self._synthesize(sentence, voice=voice)
         if not wav:
             self.stats["fail"] += 1
             return
@@ -340,8 +351,12 @@ class TTSClient:
             if self._play(wav):
                 self.stats["played"] += 1
 
-    def _synthesize(self, sentence: str) -> tuple[Optional[Path], float]:
-        """发一句给 worker，等它合成，返回 (wav 路径, 耗时)"""
+    def _synthesize(self, sentence: str,
+                    voice: Optional[str] = None) -> tuple[Optional[Path], float]:
+        """发一句给 worker，等它合成，返回 (wav 路径, 耗时)。
+
+        voice 非空时用这一句的覆盖音色；空 / None 回退 self.cfg.voice。
+        """
         with self._lock:
             proc = self._ensure_worker()
             if proc is None:
@@ -350,8 +365,8 @@ class TTSClient:
             self._req_id += 1
             req_id = self._req_id
             out = self._out_dir / f"tts_{int(time.time() * 1000)}_{req_id}.wav"
-            req = {"id": req_id, "text": sentence,
-                   "out": str(out), "voice": self.cfg.voice}
+            req = {"id": req_id, "text": sentence, "out": str(out),
+                   "voice": (voice or "").strip() or self.cfg.voice}
 
             t0 = time.time()
             try:

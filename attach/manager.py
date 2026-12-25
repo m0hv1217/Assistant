@@ -84,7 +84,7 @@ def find_adb() -> str:
         p = Path(local) / "Android" / "Sdk" / "platform-tools" / "adb.exe"
         if p.is_file():
             return str(p)
-    p = Path(r"<ADB>")
+    p = Path(r"<ADB_DIR>\platform-tools\adb.exe")
     if p.is_file():
         return str(p)
     raise AttachError("找不到 adb（USB 连接工具）")
@@ -773,14 +773,15 @@ class AttachManager:
                 return None, "手机未接入（USB）"
             port = int(self._local_port)
         url = f"http://127.0.0.1:{port}/attach/camera.jpg"
-        # 手机久置后首次取帧可能超时/连接失败，自动重试一次；业务错（HTTP 非 200）不重试
+        # 手机久置后首次取帧可能超时/连接失败，只对这两类自动重试一次；
+        # 业务错（HTTP 非 200）和其它 RequestException（如 InvalidURL）不重试。
         r = None
         try:
             for attempt in range(2):
                 try:
                     r = requests.get(url, timeout=3, proxies=_LOOPBACK_PROXIES)
                     break
-                except requests.RequestException:
+                except (requests.exceptions.Timeout, requests.exceptions.ConnectionError):
                     if attempt == 0:
                         time.sleep(0.2)
                         continue

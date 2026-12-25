@@ -1338,7 +1338,7 @@ def test_stranger_controller_api():
     assert [x["id"] for x in body["notices"]] == list(range(6, 26)), [x["id"] for x in body["notices"]]
 
     # 回环 / Origin 防护
-    net = TestClient(app, client=("192.168.1.9", 50000))
+    net = TestClient(app, client=("<LAN_IP>", 50000))
     assert net.post("/api/speak", json={"text": "x"}).status_code == 403
     assert net.post("/api/notice", json={"text": "x"}).status_code == 403
     assert net.get("/api/notices").status_code == 403

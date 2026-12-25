@@ -968,6 +968,162 @@ class Controller:
         with self._history_lock:
             self._history.clear()
 
+    # ---- 播报音色：说话人绑定 → 当前引擎校验 → 回退默认（C2d）----
+
+    def _default_tts_voice(self) -> str:
+        """当前 TTS 客户端实际会用的默认音色（用于日志与回退）。"""
+        tcfg = getattr(self.tts, "cfg", None) if self.tts is not None else None
+        v = getattr(tcfg, "voice", "") if tcfg is not None else ""
+        if not v:
+            v = getattr(self.cfg, "tts_voice", "") or ""
+        return str(v).strip()
+
+    def _current_tts_engine(self, reg: dict) -> str:
+        """推断当前播报引擎（不写死清单）。
+
+        先看 TTSClient 实际配置里的 worker / python / tts_root / voice，
+        去 config/tts_voices.json 反查是哪台引擎；都认不出时退回
+        config/launcher.json 的 tts.engine（与档案页候选同一口径）。
+        """
+        try:
+            engines = (reg or {}).get("engines") or {}
+            explicit = str(getattr(self.cfg, "tts_engine", "") or "").strip().lower()
+            if explicit and explicit in engines:
+                return explicit
+
+            tcfg = getattr(self.tts, "cfg", None) if self.tts is not None else None
+            worker = str(getattr(tcfg, "worker_script", "") or "") if tcfg else ""
+            worker = worker or str(getattr(self.cfg, "tts_worker", "") or "")
+            if not worker:
+                try:
+                    from .output.tts_client import DEFAULT_WORKER
+                    worker = DEFAULT_WORKER
+                except Exception:
+                    worker = ""
+            py = str(getattr(tcfg, "python", "") or "") if tcfg else ""
+            py = py or str(getattr(self.cfg, "tts_python", "") or "")
+            root = str(getattr(tcfg, "tts_root", "") or "") if tcfg else ""
+            root = root or str(getattr(self.cfg, "tts_root", "") or "")
+            voice = str(getattr(tcfg, "voice", "") or "") if tcfg else ""
+            voice = voice or str(getattr(self.cfg, "tts_voice", "") or "")
+
+            def _norm(p) -> str:
+                return str(p or "").strip().replace("/", "\\").rstrip("\\").lower()
+
+            nw = _norm(worker)
+            if nw:
+                hits = [k for k, e in engines.items()
+                        if _norm((e or {}).get("worker")) == nw]
+                if len(hits) == 1:
+                    return str(hits[0]).strip().lower()
+                base = nw.rsplit("\\", 1)[-1]
+                if base:
+                    hits = [k for k, e in engines.items()
+                            if _norm((e or {}).get("worker")).rsplit("\\", 1)[-1] == base]
+                    if len(hits) == 1:
+                        return str(hits[0]).strip().lower()
+            if py or root:
+                hits = []
+                for k, e in engines.items():
+                    e = e or {}
+                    if py and _norm(e.get("python")) != _norm(py):
+                        continue
+                    if root and _norm(e.get("tts_root")) != _norm(root):
+                        continue
+                    hits.append(k)
+                if len(hits) == 1:
+                    return str(hits[0]).strip().lower()
+            vinfo = ((reg or {}).get("voices") or {}).get(voice)
+            if isinstance(vinfo, dict) and vinfo.get("engine"):
+                return str(vinfo.get("engine")).strip().lower()
+        except Exception:
+            pass
+        try:
+            from profiles.store import current_tts_engine
+            return current_tts_engine(reg) or ""
+        except Exception:
+            return ""
+
+    def _voice_for_current_speaker(self) -> Optional[str]:
+        """当前说话人绑定的音色；用不了时返回 None（走默认）并打一条中文日志。
+
+        条件：state 里已认出（is_confident + person_id）+ 档案 voice_binding 非空
+        + 该音色属于当前播报引擎且可用。空串 / 未知 / 别引擎 / 没档案 / 查询失败
+        全部回退默认，不抛异常。
+        """
+        try:
+            pid = self.state.current_speaker_person_id()
+        except Exception:
+            pid = None
+        if not pid:
+            return None
+
+        try:
+            from profiles.store import (get_profile_store, load_tts_registry,
+                                        voice_binding_problem)
+        except Exception as e:
+            print(f"{_ts()} [TTS]   读档案/音色模块失败（{type(e).__name__}: {e}）"
+                  f" → 回退默认音色")
+            return None
+
+        try:
+            profile = get_profile_store().get(int(pid))
+        except Exception as e:
+            print(f"{_ts()} [TTS]   查询说话人档案 #{pid} 失败"
+                  f"（{type(e).__name__}: {e}） → 回退默认音色")
+            return None
+        if not profile:
+            print(f"{_ts()} [TTS]   找不到说话人档案 #{pid} → 回退默认音色")
+            return None
+
+        name = str(profile.get("display_name") or f"#{pid}")
+        vb = str(profile.get("voice_binding") or "").strip()
+        if not vb:
+            print(f"{_ts()} [TTS]   说话人「{name}」没绑定音色 → 回退默认音色")
+            return None
+
+        try:
+            reg = load_tts_registry() or {}
+            engine = self._current_tts_engine(reg)
+            why = voice_binding_problem(vb, engine, reg)
+        except Exception as e:
+            print(f"{_ts()} [TTS]   校验绑定音色「{vb}」失败"
+                  f"（{type(e).__name__}: {e}） → 回退默认音色")
+            return None
+        if why:
+            print(f"{_ts()} [TTS]   说话人「{name}」绑定音色「{vb}」在当前引擎 "
+                  f"{engine or '未配置'} 播不了（{why}） → 回退默认音色")
+            return None
+
+        print(f"{_ts()} [TTS]   使用说话人「{name}」绑定的音色：{vb}")
+        return vb
+
+    def _speak_response(self, response: str) -> int:
+        """播报一句 LLM 回复：能绑说话人音色就用，否则默认；不抛异常。"""
+        tts = self.tts
+        if tts is None:
+            return 0
+        try:
+            if not tts.available:
+                return 0
+        except Exception:
+            return 0
+        try:
+            voice = self._voice_for_current_speaker()
+        except Exception as e:
+            print(f"{_ts()} [TTS]   选播报音色异常（{type(e).__name__}: {e}）"
+                  f" → 回退默认音色")
+            voice = None
+        try:
+            n = int(tts.speak(response, voice=voice))
+        except Exception as e:
+            print(f"{_ts()} [TTS]   播报失败: {type(e).__name__}: {e}")
+            return 0
+        if n > 0:
+            used = voice or self._default_tts_voice() or "默认"
+            print(f"{_ts()} [TTS]   开始播报（{n} 句, voice={used}）")
+        return n
+
     # ---- 陌生人播报 / 提醒（供本机 WebUI 的 /api/speak /api/notice /api/notices 调用）----
 
     def _webui_speak(self, text: str, source: str = "") -> dict:
@@ -1178,10 +1334,9 @@ class Controller:
                 print(f"{_ts()} [Controller] LLM 回应广播异常: {e}")
 
         # 播报（在独立线程里合成+播放，不阻塞事件总线）
+        # C2d：认出说话人且绑定音色在当前引擎可播时用 TA 的音色，否则回退默认
         if self.tts is not None and self.tts.available:
-            n = self.tts.speak(response)
-            if n > 0:
-                print(f"{_ts()} [TTS]   开始播报（{n} 句, voice={self.cfg.tts_voice}）")
+            self._speak_response(response)
 
     # ========================================================
     # TTS 预热
@@ -1437,11 +1592,9 @@ class Controller:
         self._history_add("user", text)
         self._history_add("assistant", response)
 
-        # 打字得到的回应同样播报（与语音路径一致）
+        # 打字得到的回应同样播报（与语音路径一致；同样按当前说话人绑音色）
         if self.tts is not None and self.tts.available:
-            n = self.tts.speak(response)
-            if n > 0:
-                print(f"{_ts()} [TTS]   开始播报（{n} 句, voice={self.cfg.tts_voice}）")
+            self._speak_response(response)
 
         return {"ok": True, "text": response,
                 "reasoning": getattr(self.llm_client, "last_reasoning", "") or "",

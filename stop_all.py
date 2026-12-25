@@ -31,6 +31,8 @@ PORTS = {
     8100: "CV 视觉",
     8201: "ASR 识别",
     8930: "手机推送接收",
+    8940: "蜂群主端口",
+    8941: "蜂群管理页",
 }
 
 # 我们自己的脚本 / 程序：出现任意一个就算“候选”
@@ -47,6 +49,7 @@ SCRIPTS = (
     "larynx_worker.py",
     "assistant_bridge.py",
     "run_gateway.py",
+    "run_hive.py",
     "preview_voice.py",
     "tts_test.py",
     "transcribe.py",
@@ -66,6 +69,7 @@ LABELS = {
     "larynx_worker.py": "TTS 播报（rustlarynx 实验）",
     "assistant_bridge.py": "QQ 桥接",
     "run_gateway.py": "手机网关",
+    "run_hive.py": "蜂群 HiveLink",
     "preview_voice.py": "TTS 试听脚本",
     "tts_test.py": "TTS 测试脚本",
     "transcribe.py": "Whisper 识别脚本",
@@ -85,6 +89,7 @@ ORDER = (
     "api_worker.py",
     "larynx_worker.py",
     "assistant_bridge.py",
+    "run_hive.py",
     "run_gateway.py",
 )
 
@@ -331,7 +336,7 @@ def main() -> int:
                 print("       pid %d 占着 %s" % (pid, "/".join(str(x) for x in ports)))
         print("       是别的程序就手动关掉；是我们的就再运行一次本脚本。")
     else:
-        print("[完成] 六个端口全部空闲，可以放心关窗口了。")
+        print(f"[完成] {len(PORTS)} 个端口全部空闲，可以放心关窗口了。")
     print("=" * 60)
     return 0
 

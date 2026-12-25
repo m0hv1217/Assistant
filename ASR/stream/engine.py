@@ -10,6 +10,7 @@ import numpy as np
 import sherpa_onnx
 
 from .config import StreamConfig
+from .engines import provider_for_type
 
 
 @dataclass
@@ -128,16 +129,23 @@ class StreamEngine:
         # 解析模型配置
         self._mc = self.cfg.get_model_config()
 
-        # 加载识别器
+        # 按模型类型找引擎 provider（C3 轻量适配层；未知类型在 _init_recognizer 里报中文错）
+        self._provider = provider_for_type(self._mc.type)
+
+        # 加载识别器（由 provider 分派初始化；现有 sherpa-onnx 逻辑不变）
         self._init_recognizer()
 
         # 按类型准备运行时状态
-        if self._mc.type in self.STREAMING_TYPES:
+        _is_streaming = (self._provider.is_streaming(self._mc.type)
+                         if self._provider is not None
+                         else self._mc.type in self.STREAMING_TYPES)
+        self._is_streaming = _is_streaming
+        if self._is_streaming:
             self._stream = self.recognizer.create_stream()
             print(f"[StreamEngine] 流式模型已加载: {self._mc.name}")
             print(f"[StreamEngine]   类型={self._mc.type}  "
                   f"language={self.cfg.resolve_language()}")
-        elif self._mc.type in self.OFFLINE_TYPES:
+        elif self._mc.type in self.OFFLINE_TYPES or self._provider is not None:
             self._buffer: list[np.ndarray] = []
             self._buffer_len = 0
             self._min_samples = int(self.OFFLINE_MIN_SEC * self.cfg.sample_rate)
@@ -153,6 +161,10 @@ class StreamEngine:
     # ========================================================
     # 初始化（按类型分派）
     # ========================================================
+
+    def _silence_flush(self) -> bool:
+        types = getattr(self._provider, "silence_flush_types", None) or self.SILENCE_FLUSH_TYPES
+        return self._mc.type in types
 
     def _init_recognizer(self):
         mc = self._mc
@@ -170,18 +182,11 @@ class StreamEngine:
             if p and not Path(p).exists():
                 raise FileNotFoundError(f"{key} 文件不存在: {p}")
 
-        # 按类型分派
-        dispatch = {
-            "transducer":         self._init_transducer,
-            "paraformer":         self._init_paraformer,
-            "sense_voice":        self._init_sense_voice,
-            "paraformer_offline": self._init_paraformer_offline,
-            "generic_offline":    self._init_generic_offline,
-        }
-        fn = dispatch.get(mc.type)
-        if fn is None:
-            raise ValueError(f"未知模型类型: {mc.type}（来自 {mc.name}）")
-        fn()
+        # 按类型分派：交给引擎 provider（C3 轻量适配层；未知类型给中文错误）
+        provider = provider_for_type(mc.type)
+        if provider is None:
+            raise ValueError(f"未知模型类型: {mc.type}（来自 {mc.name}）——没有引擎 provider 认领")
+        provider.init_recognizer(self)
 
     # ---------- 流式：transducer ----------
 
@@ -413,7 +418,7 @@ class StreamEngine:
         - 流式：每次调用可能返回 partial 或 final
         - 离线：累积到窗口满才返回 final
         """
-        if self._mc.type in self.STREAMING_TYPES:
+        if self._is_streaming:
             return self._feed_online(audio_int16)
         return self._feed_offline(audio_int16)
 
@@ -467,7 +472,7 @@ class StreamEngine:
         # 整段模式：不按 1.5 秒固定窗口切句（会砍断一句话），
         # 只留 8 秒兜底，正常断句交给会话的静音检测。
         min_samples = (self._max_samples
-                       if self._mc.type in self.SILENCE_FLUSH_TYPES
+                       if self._silence_flush()
                        else self._min_samples)
         if self._buffer_len < min_samples:
             return None
@@ -501,7 +506,7 @@ class StreamEngine:
 
             # 整段模式：whisper 在静音/背景音上会幻听出 "(upbeat music)" 这类
             # 舞台提示，丢掉，别让它冒充用户说的话。
-            if self._mc.type in self.SILENCE_FLUSH_TYPES \
+            if self._silence_flush() \
                     and _is_hallucination(text):
                 print(f"[StreamEngine] 丢掉幻听标记: {text[:40]}")
                 return None
@@ -528,7 +533,7 @@ class StreamEngine:
         强制对当前缓冲做一次推理。
         仅对离线模型有效——流式模型无需此操作。
         """
-        if self._mc.type not in self.OFFLINE_TYPES:
+        if self._is_streaming or self._mc.type not in self.OFFLINE_TYPES:
             return None
 
         if self._buffer_len == 0:
@@ -569,9 +574,9 @@ class StreamEngine:
     def reset(self):
         """重置流/缓冲"""
         with self._lock:
-            if self._mc.type in self.STREAMING_TYPES:
+            if self._is_streaming:
                 self.recognizer.reset(self._stream)
-            elif self._mc.type in self.OFFLINE_TYPES:
+            elif self._mc.type in self.OFFLINE_TYPES or not self._is_streaming:
                 self._buffer = []
                 self._buffer_len = 0
             self._seq = 0
@@ -598,11 +603,11 @@ class StreamEngine:
 
     @property
     def is_streaming(self) -> bool:
-        return self._mc.type in self.STREAMING_TYPES
+        return bool(getattr(self, "_is_streaming", self._mc.type in self.STREAMING_TYPES))
 
     @property
     def buffer_seconds(self) -> float:
         """离线模型当前缓冲的音频秒数"""
-        if self._mc.type in self.STREAMING_TYPES:
+        if getattr(self, "_is_streaming", self._mc.type in self.STREAMING_TYPES):
             return 0.0
         return self._buffer_len / self.cfg.sample_rate

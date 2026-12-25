@@ -5,6 +5,8 @@ start_all.py —— 家庭助手一键启动器
 
 特性：
     - 一键启动所有服务（CV / ASR / Controller / [LLM] / [TTS]）
+    - 蜂群（hive）默认随启动器一起起；缺 hive_data/identity.json 时自动跳过并提示
+    - 陌生人播报默认按 config/phone.json 的 stranger.mode（默认 off），可用 --stranger-mode 覆盖
     - 每个服务用独立 Python 解释器（不同环境隔离）
     - 选择性启用：--only / --disable
     - Controller 自动感知启用的服务（不订阅未启动的服务）
@@ -102,6 +104,12 @@ LLAMA_BIN = _pick_llama_bin(LLAMACPP_DIR)
 
 LOG_DIR = ROOT / "data" / "logs"
 
+# 蜂群（HiveLink）默认端口与身份文件（与 启动蜂群.bat / hive/run_hive.py 默认值一致）
+HIVE_MAIN_PORT = 8940
+HIVE_ADMIN_PORT = 8941
+HIVE_DISCOVERY_PORT = 8931
+HIVE_IDENTITY_PATH = ROOT / "hive_data" / "identity.json"
+
 
 # ============================================================
 # 启动设置（launcher WebUI 写在这里，缺省回退默认值）
@@ -163,6 +171,14 @@ BASE_SERVICES: list[Service] = [
         ready_port=8201,
     ),
     Service(
+        key="hive", name="HIVE ",
+        cwd=ROOT,
+        python=SNN_PYTHON,
+        args=["hive/run_hive.py", "--data-dir", "hive_data"],
+        log_file="hive.log",
+        ready_port=HIVE_MAIN_PORT,
+    ),
+    Service(
         key="llm", name="LLM ",
         cwd=LLAMA_BIN,
         python=SYSTEM_PYTHON,
@@ -222,24 +238,26 @@ def _mask_secret_args(args: list[str]) -> list[str]:
         if hide_next:
             if not arg:
                 out.append(arg)
-            elif len(arg) >= 12:
+            elif len(arg) >= 20:
                 out.append(f"{arg[:3]}***{arg[-3:]}")
             else:
                 out.append("***")
             hide_next = False
             continue
-        if arg == "--llm-api-key":
+        low = arg.lower()
+        if low == "--llm-api-key":
             out.append(arg)
             hide_next = True
             continue
-        if arg.startswith("--llm-api-key="):
-            value = arg.split("=", 1)[1]
+        if low.startswith("--llm-api-key="):
+            prefix = arg[:len("--llm-api-key=")]
+            value = arg[len("--llm-api-key="):]
             if not value:
                 out.append(arg)
-            elif len(value) >= 12:
-                out.append(f"--llm-api-key={value[:3]}***{value[-3:]}")
+            elif len(value) >= 20:
+                out.append(f"{prefix}{value[:3]}***{value[-3:]}")
             else:
-                out.append("--llm-api-key=***")
+                out.append(f"{prefix}***")
             continue
         out.append(arg)
     return out
@@ -547,6 +565,35 @@ class Launcher:
             return None
         return None
 
+    @staticmethod
+    def _hive_owner():
+        """8940/8941 任一被占用时返回 (port, (pid, name, cmdline))；空闲返回 None。"""
+        for port in (HIVE_MAIN_PORT, HIVE_ADMIN_PORT):
+            owner = Launcher._port_owner(port)
+            if owner is not None:
+                return port, owner
+        return None
+
+    @staticmethod
+    def _is_hive_cmdline(name: str, cmdline: str) -> bool:
+        return "run_hive.py" in f"{name or ''} {cmdline or ''}".lower()
+
+    def _hive_precheck(self) -> str:
+        """蜂群启动前检查：'' 可启动；'uninit' 未初始化；'running' 已在跑；'foreign' 端口被占。"""
+        owner = self._hive_owner()
+        if owner is not None:
+            port, (pid, name, cmdline) = owner
+            if self._is_hive_cmdline(name, cmdline):
+                _print(f"[Launcher] 蜂群已在运行（pid={pid}，端口 {port}），跳过启动")
+                return "running"
+            _print(f"[Launcher] [WARN] 蜂群端口 {port} 被别的程序占着（{name} pid={pid}），跳过蜂群")
+            return "foreign"
+        if not HIVE_IDENTITY_PATH.is_file():
+            _print("[Launcher] 蜂群: 跳过（还没初始化：找不到 hive_data\\identity.json）")
+            _print("[Launcher]   想和启动器一起起蜂群：先双击『启动蜂群.bat』完成首次初始化/配对。")
+            return "uninit"
+        return ""
+
     def _free_port_if_ours(self, key: str, port: int) -> bool:
         """端口被占时处理一次。
 
@@ -612,12 +659,15 @@ class Launcher:
             _print(f"           py:  {svc.python}")
             if svc.ready_port is not None:
                 _print(f"           就绪端口: :{svc.ready_port}")
+            if svc.key == "hive":
+                _print(f"           蜂群端口: 主 :{HIVE_MAIN_PORT} / 管理页 :{HIVE_ADMIN_PORT} / UDP 发现 :{HIVE_DISCOVERY_PORT}")
             if svc.key == "ctrl" and self.ctrl_args:
                 _print(f"           args: {' '.join(_mask_secret_args(self.ctrl_args))}")
         _print("=" * 78)
         _print("")
 
         # ---- 逐个启动 ----
+        hive_skipped: set[str] = set()
         for svc in all_svcs:
             if not svc.enabled:
                 continue
@@ -640,6 +690,13 @@ class Launcher:
                 _print(f"[Launcher] 等待 {svc.startup_delay}s 后启动 {svc.name}...")
                 if self._stop.wait(timeout=svc.startup_delay):
                     break
+
+            # --- 蜂群：不抢/不杀已有实例；缺身份先跳过 ---
+            if svc.key == "hive":
+                _hive_state = self._hive_precheck()
+                if _hive_state:
+                    hive_skipped.add(_hive_state)
+                    continue
 
             sp = ServiceProcess(svc, quiet=self.quiet)
             # 端口上若还挂着上次的实例，先清掉（否则新进程 bind 失败，
@@ -666,7 +723,12 @@ class Launcher:
                     _print(f"[Launcher] {svc.key} 30s 内未就绪，继续启动其余服务")
 
         if not self.processes:
-            _print("[Launcher] 没有任何服务成功启动")
+            if "running" in hive_skipped:
+                _print("[Launcher] 蜂群已在运行，本次没有需要新启动的服务")
+            elif "uninit" in hive_skipped:
+                _print("[Launcher] 蜂群还没初始化，已跳过；其它服务也没启用")
+            else:
+                _print("[Launcher] 没有任何服务成功启动")
             return
 
         _print("")
@@ -820,7 +882,7 @@ def _start_asr_session(source: str, language: str,
 # 服务清单解析
 # ============================================================
 
-ALL_KEYS = {"cv", "asr", "ctrl", "llm", "tts", "phone"}
+ALL_KEYS = {"cv", "asr", "ctrl", "llm", "tts", "phone", "hive"}
 
 
 def resolve_services(args) -> list[Service]:
@@ -935,10 +997,10 @@ def want_tts(args, cfg_launcher: dict) -> bool:
     return want
 
 
-def load_phone_cfg() -> dict:
+def load_phone_cfg(path: Optional[Path] = None) -> dict:
     """读 config/phone.json（手机网关）。读不到就当成「没装手机」——绝不影响其它服务。"""
     try:
-        p = ROOT / "config" / "phone.json"
+        p = Path(path) if path is not None else (ROOT / "config" / "phone.json")
         if not p.is_file():
             return {}
         return json.loads(p.read_text(encoding="utf-8")) or {}
@@ -946,6 +1008,44 @@ def load_phone_cfg() -> dict:
         print(f"[Launcher] 读 config/phone.json 失败（忽略手机网关）: "
               f"{type(e).__name__}: {e}")
         return {}
+
+
+STRANGER_MODES = ("off", "notify", "speak")
+STRANGER_MODE_LABELS = {
+    "off": "关",
+    "notify": "开（仅提醒，不发声）",
+    "speak": "开（语音播报）",
+}
+
+
+def stranger_cfg_from_phone(cfg_phone: dict) -> dict:
+    """从 phone.json 的 stranger 段整理出展示/透传用配置（默认 mode=off 不变）。"""
+    raw = cfg_phone.get("stranger") if isinstance(cfg_phone, dict) else None
+    raw = raw if isinstance(raw, dict) else {}
+    mode = str(raw.get("mode") or "off").strip().lower()
+    if mode not in STRANGER_MODES:
+        mode = "off"
+    out = dict(raw)
+    out["mode"] = mode
+    out.setdefault("cooldown_sec", 60)
+    out.setdefault("quiet_enabled", True)
+    out.setdefault("quiet_start", "23:00")
+    out.setdefault("quiet_end", "07:00")
+    out.setdefault("stranger_voice", False)
+    out.setdefault("place", "客厅")
+    return out
+
+
+def effective_stranger_mode(args, cfg_phone: dict) -> str:
+    """陌生人播报当前生效模式：命令行 --stranger-mode 覆盖 > phone.json > off。"""
+    override = str(getattr(args, "stranger_mode", "") or "").strip().lower()
+    if override in STRANGER_MODES:
+        return override
+    return stranger_cfg_from_phone(cfg_phone)["mode"]
+
+
+def stranger_mode_label(mode: str) -> str:
+    return STRANGER_MODE_LABELS.get(str(mode or "off"), str(mode))
 
 
 def want_phone(args, cfg_phone: dict) -> bool:
@@ -1081,7 +1181,7 @@ def main():
     )
     g = parser.add_mutually_exclusive_group()
     g.add_argument("--only", nargs="+", default=None,
-                   help="只启动指定 key 的服务（cv / asr / ctrl / llm / tts）")
+                   help="只启动指定 key 的服务（cv / asr / ctrl / llm / tts / phone / hive）")
     g.add_argument("--disable", nargs="+", default=None,
                    help="禁用指定 key 的服务（其余按默认）")
 
@@ -1111,6 +1211,10 @@ def main():
                              "不给时：起了网关就自动接到 config/phone.json 的 port")
     parser.add_argument("--no-phone", action="store_true",
                         help="这次不起手机网关（即使 config/phone.json 里 enabled=true）")
+    parser.add_argument("--stranger-mode", choices=["off", "notify", "speak"],
+                        default=None, metavar="{off,notify,speak}",
+                        help="陌生人播报模式覆盖（off=关 / notify=只提醒 / speak=语音播报）；"
+                             "不给时按 config/phone.json 的 stranger.mode（默认 off，不写回配置）")
 
     args = parser.parse_args()
 
@@ -1139,7 +1243,20 @@ def main():
                 print(f"           python: {svc.python}")
             else:
                 print(f"           exe:    {svc.args[0] if svc.args else ''}")
-            print(f"           args:   {' '.join(svc.args)}")
+            print(f"           args:   {' '.join(_mask_secret_args(svc.args))}")
+            if svc.key == "hive":
+                print(f"           ports:  :{HIVE_MAIN_PORT} (mTLS 主端口) / :{HIVE_ADMIN_PORT} (管理页) / UDP :{HIVE_DISCOVERY_PORT} (发现)")
+                _howner = Launcher._hive_owner()
+                if _howner is not None:
+                    _hp, (_hpid, _hname, _hcmd) = _howner
+                    if Launcher._is_hive_cmdline(_hname, _hcmd):
+                        print(f"           状态:   已在运行（pid={_hpid}，端口 {_hp}；启动时会跳过不重复起）")
+                    else:
+                        print(f"           状态:   [WARN] 端口 {_hp} 被别的程序占用（pid={_hpid}）")
+                elif not HIVE_IDENTITY_PATH.is_file():
+                    print("           状态:   未初始化（缺 hive_data\\identity.json，默认启动时会跳过）")
+                else:
+                    print("           状态:   已初始化，端口空闲")
             print()
         print(f"  [ctrl  ] Controller  动态（总是尝试启动）")
         print(f"           cwd:    {ROOT / 'Controller'}")
@@ -1149,6 +1266,25 @@ def main():
         _eng_name = _tts_engine_label(load_launcher_cfg())
         print(f"  [tts   ] TTS 播报  {'开（Controller 自启 ' + _eng_name + ' worker）' if _want else '关（--no-tts）'}")
         print(f"           python: {SNN_PYTHON} → Controller → 各引擎自己的 python 起对应 worker")
+        print()
+        _cfg_phone_list = load_phone_cfg()
+        _want_phone_list = want_phone(args, _cfg_phone_list)
+        _s_cfg_list = stranger_cfg_from_phone(_cfg_phone_list)
+        _s_mode_list = effective_stranger_mode(args, _cfg_phone_list)
+        if _want_phone_list:
+            _phone_line = (f"开（面板 :{_cfg_phone_list.get('port', 8099)}，"
+                           f"推送 :{_cfg_phone_list.get('push_port', 8930)}）")
+        else:
+            _phone_line = "关（config/phone.json 的 enabled，或 --no-phone）"
+        print(f"  [phone ] 手机网关  {_phone_line}")
+        _s_src = "命令行 --stranger-mode" if getattr(args, "stranger_mode", None) else "config/phone.json"
+        if _s_mode_list == "off":
+            _s_line = f"关（mode=off，{_s_src}；默认关）"
+        else:
+            _s_line = (f"{stranger_mode_label(_s_mode_list)}（mode={_s_mode_list}，{_s_src}；"
+                       f"安静时段 {_s_cfg_list.get('quiet_start', '23:00')}–{_s_cfg_list.get('quiet_end', '07:00')}；"
+                       f"冷却 {_s_cfg_list.get('cooldown_sec', 60)}s）")
+        print(f"           陌生人播报: {_s_line}")
         print()
         return
 
@@ -1161,10 +1297,13 @@ def main():
     _phone_url = phone_gateway_url(args, _cfg_phone, _want_phone)
     if _want_phone:
         try:
+            _phone_args = ["phone/run_gateway.py"]
+            if getattr(args, "stranger_mode", None):
+                _phone_args += ["--stranger-mode", args.stranger_mode]
             services.append(Service(
                 key="phone", name="PHONE", cwd=ROOT,
                 python=SNN_PYTHON,
-                args=["phone/run_gateway.py"],
+                args=_phone_args,
                 log_file="phone.log",
                 # 手机不是关键路径：绝不能因为它起得慢把 Controller 拖住
                 ready_port=None,
@@ -1211,6 +1350,36 @@ def main():
     else:
         print("[Launcher] 手机网关: 关（config/phone.json 的 enabled，或 --no-phone）")
     print(f"[Launcher] 视觉模式: {_vision_mode}")
+    _stranger_cfg = stranger_cfg_from_phone(_cfg_phone)
+    _stranger_mode = effective_stranger_mode(args, _cfg_phone)
+    if not _want_phone:
+        print("[Launcher] 陌生人播报: 关（手机网关没启动）")
+    elif _stranger_mode == "off":
+        print("[Launcher] 陌生人播报: 关（mode=off，默认关；可加 --stranger-mode notify|speak 开启）")
+    else:
+        _s_src = "命令行 --stranger-mode" if getattr(args, "stranger_mode", None) else "config/phone.json"
+        _q_on = bool(_stranger_cfg.get("quiet_enabled", True))
+        _q_txt = (f"{_stranger_cfg.get('quiet_start', '23:00')}–{_stranger_cfg.get('quiet_end', '07:00')}"
+                  if _q_on else "关")
+        print(f"[Launcher] 陌生人播报: {stranger_mode_label(_stranger_mode)}"
+              f"（mode={_stranger_mode}，{_s_src}；安静时段 {_q_txt}；冷却 {_stranger_cfg.get('cooldown_sec', 60)}s）")
+    _hive_svc = next((s for s in services if s.key == "hive"), None)
+    if _hive_svc is None:
+        print("[Launcher] 蜂群: 未列入本次启动")
+    elif not _hive_svc.enabled:
+        print("[Launcher] 蜂群: 关（--only / --disable 或 config/launcher.json）")
+    else:
+        _howner = Launcher._hive_owner()
+        if _howner is not None:
+            _hp, (_hpid, _hname, _hcmd) = _howner
+            if Launcher._is_hive_cmdline(_hname, _hcmd):
+                print(f"[Launcher] 蜂群: 已在运行（pid={_hpid}，端口 {_hp}），不再重复启动")
+            else:
+                print(f"[Launcher] 蜂群: [WARN] 端口 {_hp} 被别的程序占用（pid={_hpid}），本次跳过")
+        elif not HIVE_IDENTITY_PATH.is_file():
+            print("[Launcher] 蜂群: 跳过（缺 hive_data\\identity.json，先双击『启动蜂群.bat』初始化）")
+        else:
+            print(f"[Launcher] 蜂群: 开（主端口 {HIVE_MAIN_PORT} / 管理页 {HIVE_ADMIN_PORT} / UDP {HIVE_DISCOVERY_PORT}）")
     # ---- 显存预警（模型 + 投影器 + 草稿 与 CV 同开时）----
     try:
         _llm = _cfg_launcher.get("llm") or {}

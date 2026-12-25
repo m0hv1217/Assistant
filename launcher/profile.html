@@ -128,6 +128,21 @@
             border-radius:10px;text-align:left}
   #gdEditor .grow{display:grid;grid-template-columns:1fr 1.7fr auto auto;gap:6px;
                   align-items:center;margin:0 0 6px}
+  /* 体检列表 / 试听 / 试测 / 播报音色 */
+  #healthBox{display:none;margin:10px 0 4px;border:1px solid var(--line);border-radius:10px;
+             background:#0e1521;padding:10px 12px}
+  #healthBox .hh{font-weight:600;margin-bottom:6px}
+  .issueList{list-style:none;padding:0;margin:0}
+  .issueList li{padding:7px 0;border-bottom:1px solid var(--line)}
+  .issueList li:last-child{border-bottom:none}
+  .issueList .who{font-weight:600}
+  .issueList .advice{color:var(--dim);font-size:12px;margin-top:2px}
+  .voiceRow{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:3px 0}
+  .voicePlayerRow{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:6px 0 2px}
+  .voicePlayerRow audio{max-width:100%;height:34px}
+  .testBox{border:1px dashed var(--line);border-radius:10px;background:#0e1521;
+           padding:9px 11px;margin:8px 0 2px}
+  .testBox .res{margin-top:6px;line-height:1.75}
   #gdEditor input{min-width:0}
   @media (max-width: 1040px){
     main{grid-template-columns:1fr}
@@ -156,7 +171,11 @@
       <button id="btnExport">导出管理表 CSV</button>
       <button id="btnImport">导入 CSV</button>
       <input id="csvFile" type="file" accept=".csv,text/csv" style="display:none">
+      <button id="btnExportZip">导出档案包 ZIP</button>
+      <button id="btnImportZip" title="导入会新建档案，不覆盖本机已有档案">导入档案包 ZIP</button>
+      <input id="zipFile" type="file" accept=".zip,application/zip" style="display:none">
     </div>
+    <div id="healthBox"></div>
     <div id="log"></div>
   </section>
 
@@ -278,6 +297,7 @@ const log = (s) => { $("log").textContent = s + "\n" + $("log").textContent; };
 let AUDIO = [];              // 本轮录到的 3 段
 let current = null;          // 当前选中的人
 let rec = null, stream = null, ctx = null, node = null, buf = [];
+let VT_REC = null;           // 试测录音（独立于注册录音，不混进 AUDIO）
 let timer = null, tick = null;
 
 function statLine(p) {
@@ -672,10 +692,116 @@ $("csvFile").onchange = async (ev) => {
   ev.target.value = "";
   loadList();
 };
+/* ---------------- 档案包 ZIP（导出 / 导入，新建不覆盖） ---------------- */
+$("btnExportZip").onclick = () => {
+  if (!confirm("导出档案包会把所有人的档案信息、人脸照片、声纹录音和向量打包成一个 zip（不含识别历史记录）。\n\nzip 里有人脸照片、声纹录音和向量，请勿发给别人。\n\n确定导出？")) return;
+  window.location.href = "/api/profiles-export.zip";
+};
+$("btnImportZip").onclick = () => $("zipFile").click();
+$("zipFile").onchange = async (ev) => {
+  const f = ev.target.files && ev.target.files[0];
+  if (!f) return;
+  if (f.size > 300 * 1024 * 1024) {
+    log("导入失败：文件太大（超过 300 MB），请确认这是档案包 zip。");
+    ev.target.value = "";
+    return;
+  }
+  if (!confirm(`确定导入「${f.name}」？\n\n导入会新建档案（分配新编号），不会覆盖本机已有档案；重名会自动加「（导入）」后缀。`)) {
+    ev.target.value = "";
+    return;
+  }
+  log("正在导入档案包…");
+  try {
+    const dataUrl = await new Promise((resolve, reject) => {
+      const fr = new FileReader();
+      fr.onload = () => resolve(String(fr.result || ""));
+      fr.onerror = () => reject(new Error("读文件失败"));
+      fr.readAsDataURL(f);
+    });
+    const r = await (await fetch("/api/profiles-import.zip", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ zip_b64: dataUrl }) })).json();
+    if (!r.ok) {
+      log("导入失败：" + (r.error || "接口出错"));
+    } else {
+      let msg = `导入完成：新建 ${r.imported} 人、声纹 ${r.voice_samples} 段、人脸 ${r.face_samples} 张`;
+      if (r.pending_faces) msg += `、待提脸 ${r.pending_faces} 张`;
+      if (r.skipped) msg += `、跳过 ${r.skipped} 条`;
+      if (r.renamed && r.renamed.length) {
+        msg += "\n重名已自动加后缀：" +
+          r.renamed.map((x) => `${x.from} → ${x.to}`).join("；");
+      }
+      if (r.profiles && r.profiles.length) {
+        msg += "\n新档案：" + r.profiles.map((x) => `#${x.new_id} ${x.display_name}`).join("、");
+      }
+      if (r.warnings && r.warnings.length) {
+        msg += "\n提醒：\n" + r.warnings.slice(0, 6).join("\n");
+      }
+      log(msg);
+      loadList();
+    }
+  } catch (e) {
+    log("导入失败：" + (e && e.message ? e.message : e));
+  }
+  ev.target.value = "";
+};
+
+function healthWho(i) {
+  if (i && i.name) return i.name;
+  if (i && i.person_id) return "档案 #" + i.person_id;
+  if (i && i.kind === "duplicate" && i.a && i.b) return `档案 ${i.a} 和 ${i.b}`;
+  return "—";
+}
+function healthKindLabel(k) {
+  return ({
+    samples_few: "声纹太少", never_seen: "从未认出", face_few: "没有照片",
+    face_pending: "待提脸", duplicate: "疑似重复", stale: "久未认出",
+    same_device: "同一设备"
+  })[k] || k || "提醒";
+}
+function healthAdvice(i) {
+  if (i && i.advice) return i.advice;
+  return ({
+    samples_few: "再补录 1–2 段自然说话。",
+    never_seen: "下次见到时确认能不能认出。",
+    face_few: "补 1–3 张不同角度的正脸。",
+    face_pending: "点「重新提脸」补向量，不是人脸就删掉。",
+    duplicate: "核对是否同一个人，再决定是否合并。",
+    stale: "补录近期声音或照片；不再来往可停用。",
+    same_device: "换个麦克风或房间补录 1–2 段。"
+  })[i && i.kind] || "按说明处理。";
+}
+function renderHealth(h) {
+  const box = $("healthBox");
+  if (!box) return;
+  const issues = (h && h.issues) || [];
+  box.style.display = "block";
+  if (!issues.length) {
+    box.innerHTML = `<div class="hh ok">体检通过</div>
+      <div class="hint" style="margin:0">${h.profiles} 人 / ${h.samples} 段声纹 / ${h.faces} 张人脸，暂时没有需要处理的提醒。</div>`;
+    return;
+  }
+  box.innerHTML = `<div class="hh">体检发现 ${issues.length} 条提醒
+      <span class="hint">（只提示，不自动改）</span></div>
+    <ul class="issueList">${issues.map((i) => `
+      <li>
+        <div><span class="who">${esc(healthWho(i))}</span>
+          <span class="badge">${esc(healthKindLabel(i.kind))}</span></div>
+        <div>${esc(i.msg || "")}</div>
+        <div class="advice">建议：${esc(healthAdvice(i))}</div>
+      </li>`).join("")}</ul>`;
+}
 $("btnHealth").onclick = async () => {
-  const h = await (await fetch("/api/profiles-health")).json();
-  log(`体检：${h.profiles} 人 / ${h.samples} 段样本 / ${h.issues.length} 条提醒\n` +
-      (h.issues || []).slice(0, 8).map((i) => " · " + i.msg).join("\n"));
+  try {
+    const h = await (await fetch("/api/profiles-health")).json();
+    if (!h.ok) throw new Error(h.error || "接口出错");
+    log(`体检：${h.profiles} 人 / ${h.samples} 段样本 / ${h.issues.length} 条提醒`);
+    renderHealth(h);
+  } catch (e) {
+    $("healthBox").style.display = "block";
+    $("healthBox").innerHTML = `<div class="hh bad">体检失败</div>
+      <div class="hint bad" style="margin:0">${esc(e.message || e)}</div>`;
+  }
 };
 
 loadList();
@@ -690,20 +816,293 @@ if (_pid && /^\d+$/.test(_pid)) setTimeout(() => showDetail(Number(_pid)), 300);
 const esc = (s) => String(s == null ? "" : s)
   .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/"/g, "&quot;");
 
+/* ---------------- 试听 / 试测 / 播报音色（C2a） ---------------- */
+function audioBufferToFloat32(buf) {
+  const n = buf ? buf.length : 0;
+  const ch = buf ? buf.numberOfChannels : 0;
+  if (!n || !ch) return new Float32Array(0);
+  if (ch === 1) return new Float32Array(buf.getChannelData(0));
+  const out = new Float32Array(n);
+  for (let c = 0; c < ch; c++) {
+    const d = buf.getChannelData(c);
+    for (let i = 0; i < n; i++) out[i] += d[i];
+  }
+  for (let i = 0; i < n; i++) out[i] /= ch;
+  return out;
+}
+
+async function decodeAudioFileToPcm(f) {
+  const ab = await f.arrayBuffer();
+  if (!ab || !ab.byteLength) throw new Error("文件是空的");
+  const AC = window.AudioContext || window.webkitAudioContext;
+  if (!AC) throw new Error("浏览器不支持解码音频");
+  const ac = new AC();
+  try {
+    const audioBuf = await ac.decodeAudioData(ab.slice(0));
+    const pcm = audioBufferToFloat32(audioBuf);
+    if (!pcm.length) throw new Error("音频是空的");
+    return { pcm, sr: audioBuf.sampleRate || ac.sampleRate || 16000 };
+  } finally {
+    try { await ac.close(); } catch (e) {}
+  }
+}
+
+async function runVoiceTest(pid, pcm, sr) {
+  const box = $("voiceTestResult");
+  if (!box) return;
+  box.className = "hint";
+  box.textContent = "正在比对声纹…";
+  let r;
+  try {
+    r = await (await fetch(`/api/profiles/${pid}/test`, {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ pcm_b64: b64(pcm), sample_rate: sr || 16000 })
+    })).json();
+  } catch (e) {
+    box.className = "hint bad";
+    box.textContent = "试测失败：连不上后端（" + (e.message || e) + "）";
+    return;
+  }
+  if (!r || !r.ok) {
+    box.className = "hint bad";
+    box.textContent = "试测失败：" + ((r && r.error) || "后端没给原因");
+    return;
+  }
+  const thr = Number(r.threshold == null ? 0.45 : r.threshold);
+  const sim = Number(r.similarity_to_person || 0);
+  const yes = !!r.is_this_person;
+  const bm = r.best_match || {};
+  let bestTxt = "库里还没有可匹配的声纹";
+  if (bm.name) {
+    bestTxt = `${bm.name}（相似度 ${Number(bm.sim || 0).toFixed(3)}，`
+      + (bm.matched ? "已过" : "低于") + ` ${thr.toFixed(2)} 门槛）`;
+  } else if (Number(bm.sim || 0) > 0) {
+    bestTxt = `没认出具体的人（最高相似度 ${Number(bm.sim).toFixed(3)}，低于 ${thr.toFixed(2)} 门槛）`;
+  }
+  const who = (current && current.display_name) ? current.display_name : ("档案 #" + pid);
+  box.className = "hint";
+  box.innerHTML = `
+    <div class="${yes ? "ok" : "bad"}"><b>是不是 TA：${yes ? "是" : "不是"}</b></div>
+    <div>和「${esc(who)}」的相似度：<b>${sim.toFixed(3)}</b>（门槛 ${thr.toFixed(2)}）</div>
+    <div>最佳匹配：${esc(bestTxt)}</div>`;
+  log(`试测「${who}」：${yes ? "是 TA" : "不是 TA"}，相似度 ${sim.toFixed(3)}`);
+}
+
+async function startVoiceTestRec(pid) {
+  const btn = $("btnVoiceTestRec");
+  const box = $("voiceTestResult");
+  if (VT_REC) { stopVoiceTestRec(true); return; }
+  let st;
+  try {
+    st = await navigator.mediaDevices.getUserMedia({
+      audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true } });
+  } catch (e) {
+    if (box) { box.className = "hint bad"; box.textContent = "开不了麦克风：" + (e.name || e.message); }
+    return;
+  }
+  const AC = window.AudioContext || window.webkitAudioContext;
+  if (!AC) {
+    st.getTracks().forEach((t) => t.stop());
+    if (box) { box.className = "hint bad"; box.textContent = "浏览器不支持录音"; }
+    return;
+  }
+  const ac = new AC();
+  const src = ac.createMediaStreamSource(st);
+  const node = ac.createScriptProcessor(4096, 1, 1);
+  const chunks = [];
+  node.onaudioprocess = (ev) => chunks.push(new Float32Array(ev.inputBuffer.getChannelData(0)));
+  src.connect(node); node.connect(ac.destination);
+  const timer = setTimeout(() => stopVoiceTestRec(true), 12000);
+  VT_REC = { pid, st, ac, src, node, chunks, sr: ac.sampleRate, timer };
+  if (btn) { btn.textContent = "■ 停止并试测"; btn.className = "primary"; }
+  if (box) { box.className = "hint warn"; box.textContent = "正在录…（2–6 秒，最多 12 秒自动停）"; }
+}
+
+function stopVoiceTestRec(send) {
+  if (!VT_REC) return;
+  const r = VT_REC;
+  VT_REC = null;
+  clearTimeout(r.timer);
+  try { r.node.disconnect(); r.src.disconnect(); r.st.getTracks().forEach((t) => t.stop()); r.ac.close(); } catch (e) {}
+  const btn = $("btnVoiceTestRec");
+  if (btn) { btn.textContent = "🎙 录一句试测"; btn.className = ""; }
+  if (!send) return;
+  const total = r.chunks.reduce((a, b) => a + b.length, 0);
+  if (total / r.sr < 1.5) {
+    const box = $("voiceTestResult");
+    if (box) { box.className = "hint bad"; box.textContent = "录得太短（至少 1.5 秒），再录一次。"; }
+    return;
+  }
+  const pcm = new Float32Array(total);
+  let o = 0;
+  r.chunks.forEach((b) => { pcm.set(b, o); o += b.length; });
+  runVoiceTest(r.pid, pcm, r.sr);
+}
+
+function fillVoiceBindingOptions(p, vo) {
+  const sel = $("dVoiceBinding");
+  const engEl = $("dVoiceEngine");
+  const hint = $("dVoiceBindingHint");
+  if (!sel) return;
+  const cur = String(p.voice_binding || "").trim();
+  const okOpts = !!(vo && vo.ok);
+  const engine = (vo && vo.engine) || "";
+  const engineName = (vo && vo.engine_name) || engine || "未配置";
+  if (engEl) engEl.textContent = engine ? `${engineName}（${engine}）` : engineName;
+  let voices = (vo && Array.isArray(vo.voices)) ? vo.voices
+    : (vo && vo.voices_by_engine && engine ? (vo.voices_by_engine[engine] || []) : []);
+  if (!Array.isArray(voices)) voices = [];
+  sel.innerHTML = "";
+  const optDefault = document.createElement("option");
+  optDefault.value = "";
+  optDefault.textContent = "默认（跟随全局播报音色）";
+  sel.appendChild(optDefault);
+  let found = false;
+  voices.forEach((v) => {
+    const o = document.createElement("option");
+    o.value = v.id;
+    o.textContent = v.name || v.id;
+    if (v.hint) o.title = v.hint;
+    if (v.ready === false) o.textContent += "（缺件）";
+    sel.appendChild(o);
+    if (cur && v.id === cur) found = true;
+  });
+  if (cur && !found) {
+    const o = document.createElement("option");
+    o.value = cur;
+    o.textContent = `已绑定：${cur}（${okOpts ? "当前引擎播不了" : "暂时取不到引擎音色"}）`;
+    sel.insertBefore(o, optDefault.nextSibling);
+    sel.value = cur;
+  } else {
+    sel.value = cur && found ? cur : "";
+  }
+  const notes = [];
+  const picked = voices.find((v) => v.id === cur);
+  if (!okOpts) {
+    notes.push("取不到当前播报引擎的音色清单" + ((vo && vo.error) ? ("：" + vo.error) : "") + "，先保留原值。");
+  } else {
+    if (engine && voices.length) {
+      notes.push(`候选只列当前播报引擎「${engineName}」的音色；改完点「保存修改」生效。`);
+    } else {
+      notes.push(`当前播报引擎「${engineName}」没有可选音色（当前引擎播不了）。`);
+    }
+    if (vo.engine_available === false && vo.engine_note) notes.push(vo.engine_note);
+    if (cur && !found) {
+      notes.push(`已保存的音色 ${cur} 不属于当前引擎「${engineName}」，当前引擎播不了；不改就会保留原值。`);
+    } else if (picked && picked.ready === false) {
+      notes.push(`音色「${cur}」当前缺件，当前引擎播不了。`);
+    } else if (!cur) {
+      notes.push("留空 = 用全局默认音色。");
+    }
+  }
+  if (hint) {
+    hint.textContent = notes.join(" ");
+    hint.className = "hint" + (((cur && !found) || !okOpts || (vo && vo.engine_available === false)) ? " warn" : "");
+  }
+}
+
+function mergeAvatarText(act) {
+  if (act === "use_from") return "头像：目标没有头像 → 用被合并者的头像。";
+  if (act === "keep_to") return "头像：目标已有头像 → 保留目标的（被合并者的头像随其档案删除）。";
+  return "头像：双方都没有头像 → 不搬头像。";
+}
+
+function renderMergePreview(r) {
+  const box = $("mergePreview");
+  if (!box) return;
+  if (!r || !r.ok) {
+    box.className = "hint bad";
+    box.textContent = "预览失败：" + ((r && r.error) || "接口没回话");
+    return;
+  }
+  const add = r.aliases_add || [];
+  const dup = r.aliases_duplicate || [];
+  const conflicts = r.alias_conflicts || [];
+  const out = [];
+  out.push("<div>将把「" + esc(r.from_name) + "」并入「" + esc(r.to_name) + "」；目标名字不变，启用状态保持" + (r.to_enabled ? "启用" : "停用") + "。</div>");
+  out.push("<div>将搬移样本：声纹 " + Number(r.voice_samples || 0) + " 段 + 人脸 " + Number(r.face_samples || 0) + " 张，共 " + Number(r.samples || 0) + " 个；历史记录 " + Number(r.events || 0) + " 条改挂目标。</div>");
+  out.push("<div>别名：" + (add.length ? "新增 " + add.map((x) => esc(x)).join("、") : "没有新增") + (dup.length ? "；已有跳过 " + dup.map((x) => esc(x)).join("、") : "") + "。</div>");
+  if (conflicts.length) {
+    const parts = conflicts.map((c) => esc(c.alias) + " 也出现在 " + esc((c.with_names || []).join("、")));
+    out.push("<div>别名冲突：" + parts.join("；") + "（只是提醒，仍可合并）。</div>");
+  }
+  out.push("<div>" + esc(mergeAvatarText(r.avatar_action)) + "</div>");
+  box.className = "hint" + (conflicts.length ? " warn" : "");
+  box.innerHTML = out.join("");
+}
+
+async function openMergePanel(pid) {
+  const panel = $("mergePanel");
+  const sel = $("mergeTarget");
+  const prev = $("mergePreview");
+  const msg = $("mergeMsg");
+  const okBtn = $("btnMergeConfirm");
+  if (!panel || !sel) return;
+  panel.style.display = "block";
+  if (okBtn) okBtn.disabled = true;
+  if (prev) { prev.className = "hint"; prev.textContent = ""; }
+  if (msg) { msg.className = "hint"; msg.textContent = ""; }
+  sel.innerHTML = "";
+  let r;
+  try {
+    r = await (await fetch("/api/profiles")).json();
+  } catch (e) {
+    if (prev) { prev.className = "hint bad"; prev.textContent = "读名单失败：" + (e.message || e); }
+    return;
+  }
+  const others = (r.profiles || []).filter((x) => x.id !== pid);
+  if (!others.length) {
+    if (prev) { prev.className = "hint warn"; prev.textContent = "没有其它档案可以合并（至少要有两个人）。"; }
+    return;
+  }
+  others.forEach((x) => {
+    const o = document.createElement("option");
+    o.value = x.id;
+    o.textContent = x.display_name + "（编号 " + x.id + " · 声纹 " + (x.voice_n || 0) + " · 人脸 " + (x.face_n || 0) + "）";
+    sel.appendChild(o);
+  });
+  if (prev) { prev.className = "hint"; prev.textContent = "选好目标后点「看预览」；确认前不会改任何东西。"; }
+}
+
+
 async function showDetail(id) {
-  const r = await (await fetch("/api/profiles/" + id)).json();
-  if (!r.ok) { log("读详情失败：" + r.error); return; }
+  if (VT_REC) stopVoiceTestRec(false);
+  let voiceOpts = { ok: false, error: "" };
+  let r;
+  try {
+    const [pr, vr] = await Promise.all([
+      fetch("/api/profiles/" + id).then((x) => x.json()),
+      fetch("/api/profiles-voice-options").then((x) => x.json())
+        .catch((e) => ({ ok: false, error: e.message || String(e) }))
+    ]);
+    r = pr;
+    voiceOpts = vr || { ok: false, error: "接口没回话" };
+  } catch (e) {
+    log("读详情失败：" + (e.message || e));
+    return;
+  }
+  if (!r || !r.ok) { log("读详情失败：" + ((r && r.error) || "接口没回话")); return; }
   const p = r.profile;
   current = p;
   loadList();
 
-  const voiceRows = (p.voice_samples || []).map((s) => `
-    <div class="row" style="margin:2px 0">
+  const wavOf = (s) => s.wav_path
+    ? String(s.wav_path).split("\\").join("/").split("/").pop() : "";
+  const voiceRows = (p.voice_samples || []).map((s) => {
+    const wav = wavOf(s);
+    const play = wav
+      ? `<button data-play-voice="${esc(wav)}" style="padding:2px 8px;font-size:12px">▶ 试听</button>`
+      : `<button disabled title="这一段没存原始录音" style="padding:2px 8px;font-size:12px">▶ 试听</button>
+         <span class="hint" style="margin:0">这一段没存原始录音</span>`;
+    return `
+    <div class="voiceRow">
       <span class="badge">声纹 #${s.id}</span>
-      <span class="hint" style="margin:0">${s.dur_sec}s · SNR ${s.snr_db}dB · ${s.device || "—"} · ${s.created_at}</span>
+      <span class="hint" style="margin:0">${s.dur_sec}s · SNR ${s.snr_db}dB · ${esc(s.device || "—")} · ${esc(s.created_at)}</span>
+      ${play}
       <button data-kind="voice" data-sid="${s.id}" class="danger"
               style="padding:2px 8px;font-size:12px">删</button>
-    </div>`).join("") || `<div class="hint">还没有声纹样本</div>`;
+    </div>`;
+  }).join("") || `<div class="hint">还没有声纹样本</div>`;
 
   const faceCards = (p.face_samples || []).map((f) => {
     const ok = !!f.emb_path;
@@ -761,6 +1160,11 @@ async function showDetail(id) {
       <label class="field"><span>关系</span>
         <input id="dRel" type="text" value="${esc(p.relation)}" placeholder="家人 / 朋友"></label>
     </div>
+    <div class="field" style="margin-bottom:8px">
+      <span>播报音色（当前播报引擎：<b id="dVoiceEngine">读取中…</b>）</span>
+      <select id="dVoiceBinding" style="min-width:0;width:100%"></select>
+      <span class="hint" id="dVoiceBindingHint" style="margin:0">正在读取当前播报引擎的音色…</span>
+    </div>
     <label class="field" style="margin-bottom:8px"><span>备注</span>
       <textarea id="dNote" rows="2" style="background:#0e1521;border:1px solid var(--line);
         color:var(--fg);border-radius:8px;padding:6px 10px;font-family:inherit;
@@ -771,10 +1175,46 @@ async function showDetail(id) {
       <button id="btnDel" class="danger">删除这个人</button>
     </div>
 
+    <div class="testBox" id="mergeBox">
+      <div class="row" style="margin:0 0 4px">
+        <b style="font-size:13px">合并重复档案</b>
+        <button id="btnMergeOpen" style="padding:2px 8px;font-size:12px">合并到…</button>
+      </div>
+      <div class="hint" style="margin:0">把<b>当前这个人</b>的声纹、人脸、别名和识别记录并进另一个人，然后删掉当前这个人。
+        <b>合并后不可撤销</b>；目标的名字和启用状态不变。</div>
+      <div id="mergePanel" style="display:none;margin-top:8px">
+        <div class="row" style="margin:0 0 4px">
+          <span class="hint" style="margin:0">目标（保留的人）：</span>
+          <select id="mergeTarget" style="min-width:0"></select>
+          <button id="btnMergePreview" style="padding:2px 8px;font-size:12px">看预览</button>
+        </div>
+        <div class="hint" id="mergePreview" style="margin:0"></div>
+        <div class="row" style="margin:6px 0 0">
+          <button id="btnMergeConfirm" class="danger" disabled>确认合并（不可撤销）</button>
+          <span class="hint" id="mergeMsg" style="margin:0"></span>
+        </div>
+      </div>
+    </div>
+
     <h2 style="margin-top:14px">声纹（${(p.voice_samples || []).length} 段）</h2>
     ${voiceRows}
+    <div class="voicePlayerRow" id="voicePlayRow" style="display:none">
+      <audio id="voicePlayer" controls preload="none"></audio>
+      <span class="hint" id="voicePlayMsg" style="margin:0"></span>
+    </div>
     <div class="row"><button id="btnAdd">● 录一段补进来</button>
       <span class="hint" style="margin:0">同一人 3 段以上更稳</span></div>
+
+    <div class="testBox" id="voiceTestBox">
+      <div class="row" style="margin:0 0 4px">
+        <b style="font-size:13px">试测：这是不是 TA</b>
+        <button id="btnVoiceTestFile" style="padding:2px 8px;font-size:12px">选一段音频</button>
+        <button id="btnVoiceTestRec" style="padding:2px 8px;font-size:12px">🎙 录一句试测</button>
+        <input id="voiceTestFile" type="file" accept="audio/*" style="display:none">
+      </div>
+      <div class="hint" style="margin:0">选/录一段 2 秒以上、只有一个人说话的声音；只显示比对结果，不会新增声纹样本。</div>
+      <div class="res hint" id="voiceTestResult" style="margin:6px 0 0"></div>
+    </div>
 
     <h2 style="margin-top:14px">人脸（识别用 · ${(p.face_samples || []).length} 张）</h2>
     <div class="hint" id="faceStatus" style="margin:0 0 6px">人脸模型状态：查询中…</div>
@@ -787,6 +1227,72 @@ async function showDetail(id) {
       <input id="faceFile" type="file" accept="image/*" style="display:none">
       <input id="faceTestFile" type="file" accept="image/*" style="display:none">
     </div>`;
+
+  fillVoiceBindingOptions(p, voiceOpts);
+
+  // 声纹试听：走 /api/profiles/<pid>/voice/<filename>，用 <audio> 播放
+  $("detail").querySelectorAll("[data-play-voice]").forEach((b) => {
+    b.onclick = () => {
+      const name = b.dataset.playVoice || "";
+      const row = $("voicePlayRow");
+      const audio = $("voicePlayer");
+      const msg = $("voicePlayMsg");
+      if (!row || !audio || !msg) return;
+      const showErr = () => {
+        msg.className = "hint bad";
+        msg.textContent = "播放不了：这段录音文件不在或格式不支持（" + name + "）";
+      };
+      row.style.display = "flex";
+      audio.pause();
+      audio.removeAttribute("src");
+      audio.onerror = showErr;
+      audio.onplaying = () => {
+        msg.className = "hint ok";
+        msg.textContent = "正在播放：" + name;
+      };
+      audio.onended = () => {
+        msg.className = "hint";
+        msg.textContent = "播放完了：" + name;
+      };
+      msg.className = "hint";
+      msg.textContent = "正在准备播放：" + name + "…";
+      audio.src = `/api/profiles/${p.id}/voice/${encodeURIComponent(name)}`;
+      audio.load();
+      try {
+        const pr = audio.play();
+        if (pr && pr.catch) pr.catch((err) => {
+          if (audio.error || (err && err.name === "NotSupportedError")) {
+            showErr();
+          } else {
+            msg.className = "hint warn";
+            msg.textContent = "浏览器拦了自动播放，请点播放器上的 ▶ 播放：" + name;
+          }
+        });
+      } catch (e) {
+        msg.className = "hint warn";
+        msg.textContent = "浏览器拦了自动播放，请点播放器上的 ▶ 播放：" + name;
+      }
+    };
+  });
+
+  // 试测：选音频文件 / 录一句（只调已有的 /api/profiles/<pid>/test）
+  $("btnVoiceTestFile").onclick = () => $("voiceTestFile").click();
+  $("voiceTestFile").onchange = async (ev) => {
+    const f = ev.target.files && ev.target.files[0];
+    if (!f) return;
+    ev.target.value = "";
+    const box = $("voiceTestResult");
+    box.className = "hint";
+    box.textContent = "正在解码音频：" + f.name + "…";
+    try {
+      const { pcm, sr } = await decodeAudioFileToPcm(f);
+      await runVoiceTest(p.id, pcm, sr);
+    } catch (e) {
+      box.className = "hint bad";
+      box.textContent = "试测失败：这个文件解不开或不是音频（" + (e.message || e) + "）";
+    }
+  };
+  $("btnVoiceTestRec").onclick = () => startVoiceTestRec(p.id);
 
   // 人脸模型状态（顺带在后台把它加载起来）
   fetch("/api/face-status?warm=1").then((r) => r.json()).then((s) => {
@@ -849,10 +1355,12 @@ async function showDetail(id) {
       relation: $("dRel").value.trim(),
       note: $("dNote").value.trim(),
     };
+    // 清空播报音色要发空串 ""（发 null 会被 exclude_none 丢掉，清不掉）
+    if ($("dVoiceBinding")) body.voice_binding = $("dVoiceBinding").value;
     const rr = await (await fetch(`/api/profiles/${id}`, {
       method: "PATCH", headers: { "Content-Type": "application/json" },
       body: JSON.stringify(body) })).json();
-    log(rr.ok ? "已保存（编号不变，以前认过的都还在）" : ("保存失败：" + rr.error));
+    log(rr.ok ? "已保存（编号不变，以前认过的都还在；播报音色一并保存）" : ("保存失败：" + rr.error));
     showDetail(id);
   };
 
@@ -936,6 +1444,78 @@ async function showDetail(id) {
       showDetail(id);
     };
   }
+
+  $("mergeTarget").onchange = () => {
+    const prev = $("mergePreview"), okBtn = $("btnMergeConfirm");
+    if (okBtn) okBtn.disabled = true;
+    if (prev) { prev.className = "hint"; prev.textContent = "目标已改，请重新点「看预览」。"; }
+  };
+
+  $("btnMergePreview").onclick = async () => {
+    const sel = $("mergeTarget");
+    const prev = $("mergePreview");
+    const okBtn = $("btnMergeConfirm");
+    const msg = $("mergeMsg");
+    const toId = Number(sel.value);
+    if (!toId) {
+      if (prev) { prev.className = "hint bad"; prev.textContent = "先选一个目标。"; }
+      return;
+    }
+    if (okBtn) okBtn.disabled = true;
+    if (msg) { msg.className = "hint"; msg.textContent = ""; }
+    if (prev) { prev.className = "hint"; prev.textContent = "正在预览…"; }
+    try {
+      const r = await (await fetch("/api/profiles-merge", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ from_id: p.id, to_id: toId, confirm: false })
+      })).json();
+      renderMergePreview(r);
+      if (r && r.ok && okBtn) okBtn.disabled = false;
+    } catch (e) {
+      if (prev) { prev.className = "hint bad"; prev.textContent = "预览失败：连不上后端（" + (e.message || e) + "）"; }
+    }
+  };
+
+  $("btnMergeConfirm").onclick = async () => {
+    const sel = $("mergeTarget");
+    const msg = $("mergeMsg");
+    const okBtn = $("btnMergeConfirm");
+    const toId = Number(sel.value);
+    if (!toId) return;
+    const opt = sel.options[sel.selectedIndex];
+    const toLabel = opt ? opt.textContent : ("编号 " + toId);
+    if (!confirm(`确定把「${p.display_name}」合并到「${toLabel}」？\n\n此操作不可撤销：声纹、人脸、别名和识别记录都会并进目标，然后删除「${p.display_name}」。`)) return;
+    if (okBtn) okBtn.disabled = true;
+    if (msg) { msg.className = "hint"; msg.textContent = "正在合并…"; }
+    try {
+      const r = await (await fetch("/api/profiles-merge", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ from_id: p.id, to_id: toId, confirm: true })
+      })).json();
+      if (!r || !r.ok) {
+        const err = (r && r.error) || "后端没给原因";
+        if (msg) { msg.className = "hint bad"; msg.textContent = "合并失败：" + err; }
+        log("合并失败：" + err);
+        if (okBtn) okBtn.disabled = false;
+        return;
+      }
+      log("已把「" + p.display_name + "」合并到「" + r.to_name + "」：声纹 " + r.voice_samples + " 段、人脸 " + r.face_samples + " 张、新增别名 " + (r.aliases_add || []).length + " 个、记录 " + (r.events || 0) + " 条；「" + p.display_name + "」已删除");
+      await loadList();
+      showDetail(toId);
+    } catch (e) {
+      const err = e.message || String(e);
+      if (msg) { msg.className = "hint bad"; msg.textContent = "合并失败：连不上后端（" + err + "）"; }
+      log("合并失败：" + err);
+      if (okBtn) okBtn.disabled = false;
+    }
+  };
+
+  $("btnMergeOpen").onclick = () => {
+    const panel = $("mergePanel");
+    if (!panel) return;
+    if (panel.style.display === "block") { panel.style.display = "none"; return; }
+    openMergePanel(id);
+  };
 }
 
 /* ---------------- 图片读取 / 上传 / 摄像头 ---------------- */

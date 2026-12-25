@@ -56,7 +56,8 @@ DEFAULT_VOICE = "female_base"
 MAX_TEXT = 400                 # 单句上限（Controller 已按 40 字切过，这里只兜底）
 SAY_TIMEOUT_SEC = 60.0
 
-# 声线清单（读不到 exe 的 presets 时的兜底；也是"这个音色是不是 larynx 的"判据）
+# 静态声线兜底（读不到 config / 引擎 presets 时仍可用；N1-C2d-1 起
+# worker 认可的音色由 accepted_voices() 动态合并 config + 引擎 presets）
 KNOWN_VOICES = (
     "female_base", "female_soft", "male_base", "male_warm", "male_elder", "child",
     "ref_o_v4", "teto_v3", "teto_v4", "teto_v5",
@@ -87,6 +88,83 @@ def _safe(s: object) -> str:
 
 def log(msg: str) -> None:
     print(f"[larynx-tts] {_safe(msg)}", file=sys.stderr, flush=True)
+
+
+def _registry_path() -> Path:
+    """与 gsv_worker._registry_path() 同口径：<项目根>/config/tts_voices.json。"""
+    return ROOT / "config" / "tts_voices.json"
+
+
+def config_larynx_voices() -> list[str]:
+    """现读 config/tts_voices.json：engine=larynx 且 ready 的音色 key。"""
+    try:
+        reg = json.loads(_registry_path().read_text(encoding="utf-8"))
+    except Exception as e:
+        log(f"读音色清单失败（用静态兜底）：{type(e).__name__}: {e}")
+        return []
+    out: list[str] = []
+    for key, item in (reg.get("voices") or {}).items():
+        if not isinstance(item, dict):
+            continue
+        if str(item.get("engine") or "").strip().lower() != "larynx":
+            continue
+        if item.get("ready"):
+            out.append(str(key))
+    return out
+
+
+def parse_presets_output(text: str) -> list[str]:
+    """解析 `larynx presets`：「声线：」到「情绪：」之间每行的第一个词是声线 id。"""
+    out: list[str] = []
+    in_voice = False
+    for raw in (text or "").splitlines():
+        s = raw.strip()
+        if not s:
+            continue
+        low = s.lower()
+        if not in_voice and (s.startswith("声线") or low.startswith("voices")):
+            in_voice = True
+            continue
+        if in_voice and (s.startswith("情绪") or low.startswith("moods")
+                         or low.startswith("emotions")):
+            break
+        if in_voice:
+            parts = s.replace("\t", " ").split()
+            if parts:
+                out.append(parts[0])
+    return out
+
+
+def engine_preset_voices(exe: Path, root: Path) -> list[str]:
+    """问引擎自己支持哪些声线（`larynx.exe presets`）；失败返回空，不拦启动。"""
+    try:
+        r = subprocess.run([str(exe), "presets"], capture_output=True,
+                           timeout=15, cwd=str(root))
+        txt = ((r.stdout or b"") + b"\n" + (r.stderr or b"")).decode("utf-8", "replace")
+        return parse_presets_output(txt)
+    except Exception as e:
+        log(f"读引擎声线清单失败（用配置+静态兜底）：{type(e).__name__}: {e}")
+        return []
+
+
+def accepted_voices(exe: Path | None = None, root: Path | None = None) -> list[str]:
+    """worker 认可的音色 = 静态 KNOWN_VOICES ∪ config larynx ready ∪ 引擎 presets。
+
+    N1-C2d-1：原来只认写死的 10 个，绑 v_984972cd / v_3acf9e20 等 config 里
+    ready 的 larynx 声线会被静默换成启动音色；现在动态对齐配置与引擎。
+    """
+    out = list(KNOWN_VOICES)
+    seen = set(out)
+    for v in config_larynx_voices():
+        if v and v not in seen:
+            seen.add(v)
+            out.append(v)
+    if exe is not None:
+        for v in engine_preset_voices(Path(exe), Path(root or DEFAULT_ROOT)):
+            if v and v not in seen:
+                seen.add(v)
+                out.append(v)
+    return out
 
 
 # ---------------------------------------------------------------- 引擎位置
@@ -320,12 +398,16 @@ def main() -> int:
               "error": f"找不到 larynx.exe（在 {root} 下找 target\\release\\larynx.exe）"})
         return 2
 
+    # 声线清单（N1-C2d-1）：静态 KNOWN_VOICES ∪ config 里 larynx ready ∪ 引擎 presets。
+    # 长驻期间配置可能更新：请求遇到未知声线时会再刷新一次。
+    known = accepted_voices(exe, root)
+
     dict_path = root / "data" / "phrases_zh.json"
     eng_dic = root / "data" / "cmudict_en.json"
     lts = root / "data" / "lts_en_demo.json"
 
     voice = (args.voice or DEFAULT_VOICE).strip()
-    if voice not in KNOWN_VOICES:
+    if voice not in known:
         log(f"音色 {voice} 不在已知清单里，仍按它试（失败会自动退回 {DEFAULT_VOICE}）")
 
     ver = ""
@@ -355,9 +437,13 @@ def main() -> int:
         text = clean_text(str(req.get("text") or ""))
         out = Path(str(req.get("out") or ""))
         v = str(req.get("voice") or voice).strip() or voice
-        if v not in KNOWN_VOICES and v != voice:
-            log(f"请求里的音色 {v} 不认识，改用 {voice}")
-            v = voice
+        if v not in known and v != voice:
+            # 长驻期间配置/引擎声线可能刚更新：未知时现刷新一次再判定
+            known = accepted_voices(exe, root)
+            if v not in known and v != voice:
+                # 未知音色：保留中文日志并回退到启动音色（默认行为不变）
+                log(f"请求里的音色 {v} 不认识（不是 larynx 的已知声线），改用 {voice}")
+                v = voice
 
         if not text:
             emit({"id": rid, "ok": False, "error": "要念的文字是空的", "voice": v})

@@ -80,7 +80,7 @@ def _derive_base(events_url: Optional[str], default_base: str) -> str:
 
     例：
         'http://127.0.0.1:8100/events'   → 'http://127.0.0.1:8100'
-        'http://192.168.1.5:8100/events' → 'http://192.168.1.5:8100'
+        'http://<LAN_IP>:8100/events' → 'http://<LAN_IP>:8100'
         'http://127.0.0.1:8100'          → 'http://127.0.0.1:8100'
         '' 或 None 或解析失败            → 返回 default_base
     """

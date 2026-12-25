@@ -33,6 +33,7 @@ class WorldState:
     speaker_name: str = ""
     speaker_similarity: float = 0.0
     speaker_confident: bool = False
+    speaker_person_id: Optional[int] = None
     speaker_ts: float = 0.0
     audio_affect: Optional[dict] = None
     audio_affect_ts: float = 0.0
@@ -82,11 +83,21 @@ class WorldState:
                 self.last_utterance_ts = now
 
             # 声纹：ASR 的 final 都带 speaker（可能为空 dict）
+            # C2d：每次 final 都重算「这句话是谁说的」——只有 is_confident=true 且
+            # 带 person_id 才填；未识别 / 不自信 / 没带 person_id 一律 None，
+            # 免得把上一位说话人的音色绑定套到当前这句上。
+            self.speaker_person_id = None
             spk = event.get("speaker") or {}
             if isinstance(spk, dict) and spk.get("speaker"):
                 self.speaker_name = str(spk.get("speaker"))
                 self.speaker_similarity = float(spk.get("similarity") or 0.0)
                 self.speaker_confident = bool(spk.get("is_confident", False))
+                pid = spk.get("person_id")
+                if self.speaker_confident and pid not in (None, "", 0, "0"):
+                    try:
+                        self.speaker_person_id = int(pid)
+                    except (TypeError, ValueError):
+                        self.speaker_person_id = None
                 self.speaker_ts = now
 
     def update_from_audio_affect(self, event: dict):
@@ -117,6 +128,7 @@ class WorldState:
                     "name": self.speaker_name,
                     "similarity": self.speaker_similarity,
                     "confident": self.speaker_confident,
+                    "person_id": self.speaker_person_id,
                 } if self.speaker_name else None),
                 "speaker_age": (now - self.speaker_ts if self.speaker_ts else None),
                 "visual_affect": dict(self.visual_affect) if self.visual_affect else None,
@@ -130,6 +142,11 @@ class WorldState:
                                       if self.audio_affect_ts else None),
             }
 
+    def current_speaker_person_id(self) -> Optional[int]:
+        """当前这句话的说话人档案编号；未识别或不自信时为 None（C2d 播报点用）。"""
+        with self._lock:
+            return self.speaker_person_id if self.speaker_confident else None
+
     def clear(self):
         with self._lock:
             self.present_persons = []
@@ -140,6 +157,7 @@ class WorldState:
             self.speaker_name = ""
             self.speaker_similarity = 0.0
             self.speaker_confident = False
+            self.speaker_person_id = None
             self.speaker_ts = 0.0
             self.audio_affect = None
             self.audio_affect_ts = 0.0

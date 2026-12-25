@@ -622,9 +622,14 @@ def _pcm16_from_b64(pcm_b64: str, sample_rate: int):
 
     import numpy as np
 
-    raw = base64.b64decode((pcm_b64 or "").split(",")[-1])
+    try:
+        raw = base64.b64decode((pcm_b64 or "").split(",")[-1])
+    except Exception:
+        raise ValueError("音频数据解不开（不是合法的 base64）")
     if not raw:
         raise ValueError("没收到音频数据")
+    if len(raw) % 4:
+        raise ValueError("音频数据不完整（不是 float32 PCM）")
     f32 = np.frombuffer(raw, dtype=np.float32)
     if f32.size == 0:
         raise ValueError("音频是空的")
@@ -677,6 +682,12 @@ class ProfilePatch(BaseModel):
     enabled: bool | None = None
 
 
+class ProfileMergePayload(BaseModel):
+    from_id: int
+    to_id: int
+    confirm: bool = False
+
+
 class SamplePayload(BaseModel):
     pcm_b64: str
     sample_rate: int = 48000
@@ -685,6 +696,10 @@ class SamplePayload(BaseModel):
 
 class CsvPayload(BaseModel):
     csv_text: str = ""
+
+
+class ZipPayload(BaseModel):
+    zip_b64: str = ""
 
 
 class FacePayload(BaseModel):
@@ -769,6 +784,31 @@ def api_profile_delete(pid: int):
     return {"ok": ok}
 
 
+@app.post("/api/profiles-merge")
+def api_profiles_merge(p: ProfileMergePayload):
+    """合并重复档案：把 from_id 并进 to_id（from_id 被删除）。
+
+    confirm 不为 true 只返回预览（样本数/别名/冲突/头像规则），不执行。
+    """
+    try:
+        store = _profile_store()
+        if p.from_id == p.to_id:
+            return JSONResponse(
+                {"ok": False, "error": "不能把档案合并到自己（from_id 与 to_id 相同）"}, 400)
+        if not store.get(p.from_id):
+            return JSONResponse(
+                {"ok": False, "error": f"找不到要合并的档案（from_id={p.from_id}）"}, 404)
+        if not store.get(p.to_id):
+            return JSONResponse(
+                {"ok": False, "error": f"找不到目标档案（to_id={p.to_id}）"}, 404)
+        return store.merge(p.from_id, p.to_id, confirm=bool(p.confirm))
+    except ValueError as e:
+        return JSONResponse({"ok": False, "error": str(e)}, 400)
+    except Exception as e:
+        return JSONResponse(
+            {"ok": False, "error": f"合并失败：{type(e).__name__}: {e}"}, 500)
+
+
 @app.post("/api/profiles/{pid}/samples")
 def api_profile_add_sample(pid: int, p: SamplePayload):
     try:
@@ -791,9 +831,41 @@ def api_profile_asset(pid: int, path: str):
 
         root = PROFILES_DIR.resolve()
         target = (ROOT / path).resolve() if not os.path.isabs(path) else Path(path).resolve()
-        if not str(target).startswith(str(root)) or not target.is_file():
+        if not target.is_relative_to(root) or not target.is_file():
             return JSONResponse({"ok": False, "error": "不允许读这个文件"}, 403)
         return FileResponse(str(target))
+    except Exception as e:
+        return JSONResponse({"ok": False, "error": f"{type(e).__name__}: {e}"}, 500)
+
+
+@app.get("/api/profiles/{pid}/voice/{filename}")
+def api_profile_voice_file(pid: int, filename: str):
+    """试听某段声纹的原始 wav：只允许读 PROFILES_DIR/<pid>/voice/ 下的文件。"""
+    try:
+        from profiles.store import PROFILES_DIR
+
+        raw_name = filename or ""
+        name = Path(raw_name).name
+        if (not name or name != raw_name
+                or any(ch in raw_name for ch in ("/", "\\", ":"))):
+            return JSONResponse({"ok": False, "error": "文件名不合法"}, 400)
+        if not name.lower().endswith(".wav"):
+            return JSONResponse({"ok": False, "error": "试听只支持 wav 录音"}, 400)
+        # 只允许读该档案声纹样本登记过的 wav，不能顺着文件名读 .npy 等其它文件
+        allowed = {Path(str(s.get("wav_path") or "")).name
+                   for s in _profile_store().list_samples(pid, "voice")
+                   if s.get("wav_path")}
+        if name not in allowed:
+            return JSONResponse(
+                {"ok": False, "error": "这段录音不在声纹样本里（或没保存原始录音）"}, 404)
+        root = PROFILES_DIR.resolve()
+        target = (PROFILES_DIR / str(pid) / "voice" / name).resolve()
+        if not target.is_relative_to(root):
+            return JSONResponse({"ok": False, "error": "不允许读这个文件"}, 403)
+        if not target.is_file():
+            return JSONResponse(
+                {"ok": False, "error": "这段录音文件不在（可能已删除或没保存原始录音）"}, 404)
+        return FileResponse(str(target), media_type="audio/wav")
     except Exception as e:
         return JSONResponse({"ok": False, "error": f"{type(e).__name__}: {e}"}, 500)
 
@@ -923,23 +995,28 @@ def api_profile_del_sample(pid: int, sid: int, kind: str = "voice"):
 def api_profile_test(pid: int, p: SamplePayload):
     """用一段录音测：是不是这个人（也给注册查重用）。"""
     try:
-        import numpy as np
-
         from profiles.store import embed_audio
 
+        store = _profile_store()
+        if not store.get(pid):
+            return {"ok": False, "error": "没有这个人"}
         audio = _pcm16_from_b64(p.pcm_b64, p.sample_rate)
         emb = embed_audio(audio)
         if emb is None:
-            return {"ok": False, "error": "提取声纹失败"}
-        store = _profile_store()
+            return {"ok": False, "error": "提取声纹失败（声纹模型没加载起来）"}
+        threshold = 0.45
         sim_self = store.best_similarity_to(pid, emb)
         hit = store.match_voice(emb)
-        if sim_self >= 0.45:
+        is_this_person = sim_self >= threshold
+        if is_this_person:
             store.log_event(pid, "voice", sim_self, True)
         return {"ok": True,
-                "is_this_person": sim_self >= 0.45,
+                "is_this_person": is_this_person,
                 "similarity_to_person": sim_self,
+                "threshold": threshold,
                 "best_match": hit}
+    except ValueError as e:
+        return {"ok": False, "error": str(e)}
     except Exception as e:
         return JSONResponse({"ok": False, "error": f"{type(e).__name__}: {e}"}, 500)
 
@@ -982,6 +1059,114 @@ def api_profiles_import_csv(p: CsvPayload):
         if not (p.csv_text or "").strip():
             return {"ok": False, "error": "没收到 CSV 内容"}
         return {"ok": True, **(_profile_store().import_csv(p.csv_text))}
+    except Exception as e:
+        return JSONResponse({"ok": False, "error": f"{type(e).__name__}: {e}"}, 500)
+
+
+@app.get("/api/profiles-export.zip")
+def api_profiles_export_zip(pid: int | None = None):
+    """导出档案包 zip：zip 内只含 manifest.json + data/profiles/<id>/...。
+
+    走内存流，不落 data/；不含 events 历史识别记录与档案目录外文件。
+    """
+    try:
+        store = _profile_store()
+        ids = None
+        if pid is not None:
+            if not store.get(pid):
+                return JSONResponse(
+                    {"ok": False, "error": f"没有这个档案（id={pid}）"}, 404)
+            ids = [pid]
+        data = store.export_zip(ids=ids)
+        from urllib.parse import quote
+
+        stamp = time.strftime("%Y%m%d-%H%M%S")
+        ascii_name = f"profiles-{stamp}.zip"
+        cn_name = quote(f"人物档案-{stamp}.zip", safe="")
+        headers = {
+            "Content-Disposition":
+                f"attachment; filename=\"{ascii_name}\"; filename*=UTF-8''{cn_name}",
+            "Cache-Control": "no-store",
+        }
+        return Response(content=data, media_type="application/zip", headers=headers)
+    except ValueError as e:
+        return JSONResponse({"ok": False, "error": str(e)}, 400)
+    except Exception as e:
+        return JSONResponse(
+            {"ok": False, "error": f"导出失败：{type(e).__name__}: {e}"}, 500)
+
+
+@app.post("/api/profiles-import.zip")
+def api_profiles_import_zip(p: ZipPayload):
+    """导入档案包 zip（base64 JSON，支持 dataURL 前缀）：只新建档案，不覆盖既有档案。"""
+    try:
+        import base64
+
+        s = (p.zip_b64 or "").strip()
+        if not s:
+            return JSONResponse({"ok": False, "error": "没收到 zip 文件内容"}, 400)
+        if s.lower().startswith("data:"):
+            if "," not in s:
+                return JSONResponse(
+                    {"ok": False, "error": "zip 内容不是合法的 base64"}, 400)
+            s = s.split(",", 1)[1]
+        try:
+            raw = base64.b64decode("".join(s.split()), validate=True)
+        except Exception:
+            return JSONResponse(
+                {"ok": False, "error": "zip 内容不是合法的 base64"}, 400)
+        if not raw:
+            return JSONResponse({"ok": False, "error": "zip 文件是空的"}, 400)
+        res = _profile_store().import_zip(raw)
+        return {"ok": True, **res}
+    except ValueError as e:
+        return JSONResponse({"ok": False, "error": str(e)}, 400)
+    except Exception as e:
+        return JSONResponse(
+            {"ok": False, "error": f"导入失败：{type(e).__name__}: {e}"}, 500)
+
+
+@app.get("/api/profiles-voice-options")
+def api_profiles_voice_options():
+    """档案详情「播报音色」候选：每次现读当前播报引擎 + 该引擎音色，不写死清单。"""
+    try:
+        launcher = cs.load_launcher()
+        tts = launcher.get("tts") or {}
+        engine = str(tts.get("engine") or "").strip()
+        if not engine:
+            engine = str(cs.default_tts_engine() or "").strip()
+        reg = cs.load_tts_registry()
+        engines = reg.get("engines") or {}
+        eng = engines.get(engine) or {}
+        voices = cs.list_engine_voices(engine) if engine else []
+        engine_name = str(eng.get("label") or engine or "未配置")
+        available = bool(engine and eng and voices)
+        note = ""
+        if not available:
+            if not engine:
+                note = "当前还没配置播报引擎（当前引擎播不了任何音色）。"
+                engine_name = "未配置"
+            elif not eng:
+                note = f"当前播报引擎 {engine} 不在 config/tts_voices.json 里（当前引擎播不了）。"
+            else:
+                note = f"当前播报引擎「{engine_name}」没有可选音色（当前引擎播不了）。"
+        default_voice = ""
+        if eng:
+            try:
+                default_voice = cs._engine_default_voice(engine, reg)
+            except Exception:
+                default_voice = str(eng.get("voice") or "")
+        return {
+            "ok": True,
+            "engine": engine,
+            "engine_name": engine_name,
+            "engine_available": available,
+            "engine_note": note,
+            "default_voice": default_voice,
+            "voices": voices,
+            "voices_by_engine": ({engine: voices} if engine else {}),
+            "source": "config/launcher.json → tts.engine + config/tts_voices.json",
+        }
     except Exception as e:
         return JSONResponse({"ok": False, "error": f"{type(e).__name__}: {e}"}, 500)
 
